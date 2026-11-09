@@ -54,15 +54,62 @@ test('loadPrices inserts bars for SPY, called assets and proxies; a second run i
   const deps = { provider: main.provider, fred: fred.provider };
   const first = await loadPrices(db, deps, { until: '2012-01-10' });
   expect(first.inserted).toBe(5);
-  expect(main.calls.map((c) => c.symbol).sort()).toEqual(['GSPC.INDX', 'SPY.US']);
-  expect(main.calls[0].from).toBe('2011-12-01');
+  expect(main.calls.map((c) => c.symbol)).toContain('GSPC.INDX');
+  expect(main.calls.find((c) => c.symbol === 'SPY.US')!.from).toBe('2011-12-01');
   const spyRows = await db.select().from(prices).where(eq(prices.assetId, id('spy')));
   expect(spyRows).toHaveLength(2);
   expect(spyRows.find((r) => r.date === '2012-01-03')).toMatchObject({ close: 127.5, adjClose: 105.1 });
 
   const second = await loadPrices(db, deps, { until: '2012-01-10' });
   expect(second.inserted).toBe(0);
-  expect(main.calls.filter((c) => c.symbol === 'SPY.US').at(-1)!.from).toBe('2012-01-05');
+  expect(main.calls.filter((c) => c.symbol === 'SPY.US').at(-1)!.from).toBe('2012-01-04'); // one-day overlap
+});
+
+test('with no calls, loadPrices requests every config asset', async () => {
+  const db = await createTestDb();
+  await syncAssetsConfig(db);
+  const main = fake({});
+  const fred = fake({});
+  await loadPrices(db, { provider: main.provider, fred: fred.provider }, { until: '2012-01-10' });
+  expect(main.calls.map((c) => c.symbol).sort()).toEqual(
+    ['GSPC.INDX', 'NDX.INDX', 'DJI.INDX', 'BTC-USD.CC', 'SPY.US', 'QQQ.US', 'DIA.US', 'USO.US'].sort(),
+  );
+  expect(fred.calls.map((c) => c.symbol).sort()).toEqual(['FRED:DCOILWTICO', 'FRED:DGS10']);
+  expect([...main.calls, ...fred.calls].every((c) => c.from === '2011-12-01')).toBe(true);
+});
+
+test('an unchanged overlap day fetches only new rows and rewrites nothing', async () => {
+  const db = await createTestDb();
+  await syncAssetsConfig(db);
+  const all = await db.select().from(asset);
+  const spyId = all.find((a) => a.slug === 'spy')!.id;
+  const day1 = [bar('2012-01-03', 127.5, 105.1), bar('2012-01-04', 127.7, 105.3)];
+  await loadPrices(db, { provider: fake({ 'SPY.US': day1 }).provider, fred: fake({}).provider }, { until: '2012-01-04' });
+  const main = fake({ 'SPY.US': [...day1, bar('2012-01-05', 128, 105.6)] });
+  const r = await loadPrices(db, { provider: main.provider, fred: fake({}).provider }, { until: '2012-01-05' });
+  expect(r.inserted).toBe(1);
+  const spyCalls = main.calls.filter((c) => c.symbol === 'SPY.US');
+  expect(spyCalls.map((c) => c.from)).toEqual(['2012-01-04']);
+  expect(await db.select().from(prices).where(eq(prices.assetId, spyId))).toHaveLength(3);
+});
+
+test('a changed overlap adjClose triggers a full refetch that updates old rows', async () => {
+  const db = await createTestDb();
+  await syncAssetsConfig(db);
+  const all = await db.select().from(asset);
+  const spyId = all.find((a) => a.slug === 'spy')!.id;
+  const old = [bar('2012-01-03', 127.5, 105.1), bar('2012-01-04', 127.7, 105.3)];
+  await loadPrices(db, { provider: fake({ 'SPY.US': old }).provider, fred: fake({}).provider }, { until: '2012-01-04' });
+  // A dividend re-adjusts the whole history, and one new day arrives.
+  const main = fake({
+    'SPY.US': [bar('2012-01-03', 127.5, 104.0), bar('2012-01-04', 127.7, 104.2), bar('2012-01-05', 128, 104.5)],
+  });
+  const r = await loadPrices(db, { provider: main.provider, fred: fake({}).provider }, { until: '2012-01-05' });
+  expect(r.inserted).toBe(1);
+  expect(main.calls.filter((c) => c.symbol === 'SPY.US').map((c) => c.from)).toEqual(['2012-01-04', '2011-12-01']);
+  const rows = await db.select().from(prices).where(eq(prices.assetId, spyId));
+  const byDate = Object.fromEntries(rows.map((x) => [x.date, x.adjClose]));
+  expect(byDate).toEqual({ '2012-01-03': 104.0, '2012-01-04': 104.2, '2012-01-05': 104.5 });
 });
 
 test('loadPrices uses ticker + .US for stocks and honours assetIds', async () => {
