@@ -28,6 +28,14 @@ import type {
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 const day = (name: string) => date(name, { mode: 'string' });
 
+export type MemberTerm = {
+  chamber: 'house' | 'senate';
+  state: string;
+  district: number | null;
+  start: string;
+  end: string;
+};
+
 export const person = pgTable('person', {
   id: serial('id').primaryKey(),
   slug: text('slug').notNull().unique(),
@@ -35,6 +43,8 @@ export const person = pgTable('person', {
   group: text('group').$type<Group>().notNull(),
   role: text('role'),
   organization: text('organization'),
+  bioguideId: text('bioguide_id').unique(), // members of Congress
+  terms: jsonb('terms').$type<MemberTerm[]>(),
 });
 
 export const asset = pgTable('asset', {

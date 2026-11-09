@@ -29,6 +29,13 @@
       "when": 1794287393988,
       "tag": "0003_portfolio_daily_pk",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1794288187514,
+      "tag": "0004_congress_members",
+      "breakpoints": true
     }
   ]
 }

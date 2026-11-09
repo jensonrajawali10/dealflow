@@ -1,0 +1,772 @@
+- id:
+    bioguide: N000002
+    thomas: "00850"
+    govtrack: 400289
+    opensecrets: N00000939
+    votesmart: 26980
+    fec:
+      - H2NY17071
+    cspan: 26159
+    wikipedia: Jerry Nadler
+    house_history: 18837
+    maplight: 385
+    icpsr: 29377
+    wikidata: Q505598
+    google_entity_id: kg:/m/03tk11
+    ballotpedia: Jerrold Nadler
+    pictorial: 13180
+  name:
+    first: Jerrold
+    middle: L.
+    last: Nadler
+    official_full: Jerrold Nadler
+  bio:
+    birthday: 1947-06-13
+    gender: M
+  terms:
+    - type: rep
+      start: 1992-11-03
+      end: 1993-01-03
+      state: NY
+      district: 17
+      party: Democrat
+    - type: rep
+      start: 1993-01-05
+      end: 1995-01-03
+      state: NY
+      district: 8
+      party: Democrat
+    - type: rep
+      start: 1995-01-04
+      end: 1997-01-03
+      state: NY
+      district: 8
+      party: Democrat
+    - type: rep
+      start: 1997-01-07
+      end: 1999-01-03
+      state: NY
+      district: 8
+      party: Democrat
+    - type: rep
+      start: 1999-01-06
+      end: 2001-01-03
+      state: NY
+      district: 8
+      party: Democrat
+    - type: rep
+      start: 2001-01-03
+      end: 2003-01-03
+      state: NY
+      district: 8
+      party: Democrat
+    - type: rep
+      start: 2003-01-07
+      end: 2005-01-03
+      state: NY
+      district: 8
+      party: Democrat
+      url: http://www.house.gov/nadler
+    - type: rep
+      start: 2005-01-04
+      end: 2007-01-03
+      state: NY
+      district: 8
+      party: Democrat
+      url: http://www.house.gov/nadler
+    - type: rep
+      start: 2007-01-04
+      end: 2009-01-03
+      state: NY
+      district: 8
+      party: Democrat
+      url: http://www.house.gov/nadler
+    - type: rep
+      start: 2009-01-06
+      end: 2011-01-03
+      state: NY
+      district: 8
+      party: Democrat
+      url: http://www.house.gov/nadler
+    - type: rep
+      start: 2011-01-05
+      end: 2013-01-03
+      state: NY
+      district: 8
+      party: Democrat
+      url: http://www.house.gov/nadler
+      address: 2334 Rayburn HOB; Washington DC 20515-3208
+      phone: 202-225-5635
+      fax: 202-225-6923
+      contact_form: http://www.house.gov/nadler/emailform.shtml
+      office: 2334 Rayburn House Office Building
+    - type: rep
+      start: 2013-01-03
+      end: 2015-01-03
+      state: NY
+      party: Democrat
+      district: 10
+      url: http://nadler.house.gov
+      address: 2110 Rayburn HOB; Washington DC 20515-3210
+      phone: 202-225-5635
+      fax: 202-225-6923
+      contact_form: https://jerroldnadler.house.gov/forms/writeyourrep/default.aspx
+      office: 2110 Rayburn House Office Building
+      rss_url: http://nadler.house.gov/rss.xml
+    - type: rep
+      start: 2015-01-06
+      end: 2017-01-03
+      state: NY
+      party: Democrat
+      district: 10
+      url: http://nadler.house.gov
+      address: 2109 Rayburn HOB; Washington DC 20515-3210
+      phone: 202-225-5635
+      fax: 202-225-6923
+      contact_form: https://jerroldnadler.house.gov/forms/writeyourrep/default.aspx
+      office: 2109 Rayburn House Office Building
+      rss_url: http://nadler.house.gov/rss.xml
+    - type: rep
+      start: 2017-01-03
+      end: 2019-01-03
+      state: NY
+      district: 10
+      party: Democrat
+      phone: 202-225-5635
+      url: https://nadler.house.gov
+      rss_url: http://nadler.house.gov/rss.xml
+      address: 2109 Rayburn House Office Building; Washington DC 20515-3210
+      office: 2109 Rayburn House Office Building
+      fax: 202-225-6923
+    - type: rep
+      start: 2019-01-03
+      end: 2021-01-03
+      state: NY
+      district: 10
+      party: Democrat
+      phone: 202-225-5635
+      address: 2132 Rayburn House Office Building Washington DC 20515-3210
+      office: 2132 Rayburn House Office Building
+      url: https://nadler.house.gov
+      rss_url: http://nadler.house.gov/rss.xml
+    - type: rep
+      start: 2021-01-03
+      end: 2023-01-03
+      state: NY
+      district: 10
+      party: Democrat
+      url: https://nadler.house.gov
+      rss_url: http://nadler.house.gov/rss.xml
+      address: 2132 Rayburn House Office Building Washington DC 20515-3210
+      office: 2132 Rayburn House Office Building
+      phone: 202-225-5635
+    - type: rep
+      start: 2023-01-03
+      end: 2025-01-03
+      state: NY
+      district: 12
+      party: Democrat
+      url: https://nadler.house.gov
+      rss_url: http://nadler.house.gov/rss.xml
+      address: 2132 Rayburn House Office Building Washington DC 20515-3212
+      office: 2132 Rayburn House Office Building
+      phone: 202-225-5635
+    - type: rep
+      start: 2025-01-03
+      end: 2027-01-03
+      state: NY
+      district: 12
+      party: Democrat
+      url: https://nadler.house.gov
+      rss_url: http://nadler.house.gov/rss.xml
+      address: 2132 Rayburn House Office Building Washington DC 20515-3212
+      office: 2132 Rayburn House Office Building
+      phone: 202-225-5635
+- id:
+    govtrack: 412508
+    bioguide: C001095
+    thomas: "02098"
+    cspan: 63928
+    votesmart: 135651
+    wikipedia: Tom Cotton
+    fec:
+      - H2AR04083
+      - S4AR00103
+    opensecrets: N00033363
+    ballotpedia: Tom Cotton
+    maplight: 1732
+    icpsr: 21301
+    lis: S374
+    wikidata: Q3090307
+    google_entity_id: kg:/m/02g3ds
+    pictorial: 13407
+  name:
+    first: Tom
+    last: Cotton
+    official_full: Tom Cotton
+  bio:
+    gender: M
+    birthday: 1977-05-13
+  leadership_roles:
+    - title: Senate Republican Conference Chair
+      chamber: senate
+      start: 2025-01-03
+  terms:
+    - type: rep
+      start: 2013-01-03
+      end: 2015-01-03
+      state: AR
+      party: Republican
+      district: 4
+      office: 415 Cannon House Office Building
+      address: 415 Cannon HOB; Washington DC 20515-0404
+      phone: 202-225-3772
+      url: http://cotton.house.gov
+      rss_url: http://cotton.house.gov/rss.xml
+      contact_form: https://cotton.house.gov/contact/email-me
+    - type: sen
+      start: 2015-01-06
+      end: 2021-01-03
+      state: AR
+      class: 2
+      state_rank: junior
+      party: Republican
+      url: https://www.cotton.senate.gov
+      address: 326 Russell Senate Office Building Washington DC 20510
+      office: 326 Russell Senate Office Building
+      phone: 202-224-2353
+      contact_form: https://www.cotton.senate.gov/contact/contact-tom
+    - type: sen
+      start: 2021-01-03
+      end: 2027-01-03
+      state: AR
+      class: 2
+      state_rank: junior
+      party: Republican
+      url: https://www.cotton.senate.gov
+      contact_form: https://www.cotton.senate.gov/contact/contact-tom
+      address: 326 Russell Senate Office Building Washington DC 20510
+      office: 326 Russell Senate Office Building
+      phone: 202-224-2353
+- id:
+    bioguide: A000363
+    thomas: "01867"
+    govtrack: 412224
+    opensecrets: N00027890
+    votesmart: 67657
+    fec:
+      - H6NY24128
+    cspan: 1021495
+    wikipedia: Mike Arcuri
+    house_history: 8761
+    icpsr: 20736
+    wikidata: Q256130
+    google_entity_id: kg:/m/0g826p
+  name:
+    first: Michael
+    middle: A.
+    last: Arcuri
+  bio:
+    gender: M
+    birthday: 1959-06-11
+  terms:
+    - type: rep
+      start: 2007-01-04
+      end: 2009-01-03
+      state: NY
+      district: 24
+      party: Democrat
+      url: http://arcuri.house.gov
+    - type: rep
+      start: 2009-01-06
+      end: 2011-01-03
+      state: NY
+      district: 24
+      party: Democrat
+      url: http://arcuri.house.gov
+- id:
+    bioguide: P000590
+    thomas: "01701"
+    lis: S295
+    govtrack: 300080
+    opensecrets: N00013823
+    votesmart: 35
+    fec:
+      - S0AR00028
+    cspan: 1002201
+    wikipedia: Mark Pryor
+    ballotpedia: Mark Pryor
+    maplight: 599
+    icpsr: 40301
+    wikidata: Q470755
+    google_entity_id: kg:/m/01gb3p
+  name:
+    first: Mark
+    last: Pryor
+    official_full: Mark L. Pryor
+  bio:
+    birthday: 1963-01-10
+    gender: M
+  terms:
+    - type: sen
+      start: 2003-01-07
+      end: 2009-01-03
+      state: AR
+      class: 2
+      party: Democrat
+      url: http://pryor.senate.gov
+    - type: sen
+      start: 2009-01-06
+      end: 2015-01-03
+      state: AR
+      class: 2
+      party: Democrat
+      url: http://www.pryor.senate.gov
+      address: 255 Dirksen Senate Office Building Washington DC 20510
+      phone: 202-224-2353
+      fax: 202-228-0908
+      contact_form: http://www.pryor.senate.gov/contact/form
+      office: 255 Dirksen Senate Office Building
+      state_rank: senior
+      rss_url: http://www.pryor.senate.gov/public/index.cfm/rss/feed
+  family:
+    - name: David H. Pryor
+      relation: son
+- id:
+    bioguide: U000038
+    thomas: "01595"
+    lis: S325
+    govtrack: 400412
+    opensecrets: N00008051
+    votesmart: 12329
+    fec:
+      - H8CO02087
+      - S8CO00172
+    cspan: 7634
+    wikipedia: Mark Udall
+    house_history: 20877
+    ballotpedia: Mark Udall
+    maplight: 497
+    icpsr: 29906
+    wikidata: Q631195
+    google_entity_id: kg:/m/024zbx
+  name:
+    first: Mark
+    middle: E.
+    last: Udall
+    official_full: Mark Udall
+  bio:
+    birthday: 1950-07-18
+    gender: M
+  terms:
+    - type: rep
+      start: 1999-01-06
+      end: 2001-01-03
+      state: CO
+      district: 2
+      party: Democrat
+    - type: rep
+      start: 2001-01-03
+      end: 2003-01-03
+      state: CO
+      district: 2
+      party: Democrat
+    - type: rep
+      start: 2003-01-07
+      end: 2005-01-03
+      state: CO
+      district: 2
+      party: Democrat
+      url: http://www.house.gov/markudall
+    - type: rep
+      start: 2005-01-04
+      end: 2007-01-03
+      state: CO
+      district: 2
+      party: Democrat
+      url: http://www.house.gov/markudall
+    - type: rep
+      start: 2007-01-04
+      end: 2009-01-03
+      state: CO
+      district: 2
+      party: Democrat
+      url: http://markudall.house.gov/HoR/CO02/Home.htm
+    - type: sen
+      start: 2009-01-06
+      end: 2015-01-03
+      state: CO
+      class: 2
+      party: Democrat
+      url: http://www.markudall.senate.gov
+      address: 730 Hart Senate Office Building Washington DC 20510
+      phone: 202-224-5941
+      fax: 202-226-7840
+      contact_form: http://www.markudall.senate.gov/?p=contact_us
+      office: 730 Hart Senate Office Building
+      state_rank: senior
+      rss_url: http://markudall.senate.gov/rss/?p=blog
+  family:
+    - name: Morris K. Udall
+      relation: son
+    - name: Thomas Udall
+      relation: cousin
+    - name: Stewart Lee Udall
+      relation: nephew
+    - name: Gordon H. Smith
+      relation: cousin
+- id:
+    bioguide: U000039
+    thomas: "01567"
+    lis: S326
+    govtrack: 400413
+    opensecrets: N00006561
+    votesmart: 22658
+    fec:
+      - H8NM03097
+      - S8NM00184
+    cspan: 10075
+    wikipedia: Tom Udall
+    house_history: 20879
+    ballotpedia: Tom Udall
+    maplight: 498
+    icpsr: 29924
+    wikidata: Q957690
+    google_entity_id: kg:/m/033t35
+  name:
+    first: Tom
+    middle: S.
+    last: Udall
+    official_full: Tom Udall
+  bio:
+    birthday: 1948-05-18
+    gender: M
+  terms:
+    - type: rep
+      start: 1999-01-06
+      end: 2001-01-03
+      state: NM
+      district: 3
+      party: Democrat
+    - type: rep
+      start: 2001-01-03
+      end: 2003-01-03
+      state: NM
+      district: 3
+      party: Democrat
+    - type: rep
+      start: 2003-01-07
+      end: 2005-01-03
+      state: NM
+      district: 3
+      party: Democrat
+      url: http://www.house.gov/tomudall
+    - type: rep
+      start: 2005-01-04
+      end: 2007-01-03
+      state: NM
+      district: 3
+      party: Democrat
+      url: http://www.house.gov/tomudall
+    - type: rep
+      start: 2007-01-04
+      end: 2009-01-03
+      state: NM
+      district: 3
+      party: Democrat
+      url: http://tomudall.house.gov
+    - type: sen
+      start: 2009-01-06
+      end: 2015-01-03
+      state: NM
+      class: 2
+      party: Democrat
+      url: http://www.tomudall.senate.gov
+      address: 110 Hart Senate Office Building Washington DC 20510
+      phone: 202-224-6621
+      fax: 202-228-3261
+      contact_form: http://www.tomudall.senate.gov/?p=contact
+      office: 110 Hart Senate Office Building
+      state_rank: senior
+      rss_url: http://tomudall.senate.gov/rss/?p=blog
+    - type: sen
+      start: 2015-01-06
+      end: 2021-01-03
+      state: NM
+      class: 2
+      party: Democrat
+      url: https://www.tomudall.senate.gov
+      address: 531 Hart Senate Office Building Washington DC 20510
+      phone: 202-224-6621
+      contact_form: https://www.tomudall.senate.gov/?p=contact
+      office: 531 Hart Senate Office Building
+      state_rank: senior
+      rss_url: http://tomudall.senate.gov/rss/?p=blog
+      fax: 202-228-3261
+  family:
+    - name: Stewart Lee Udall
+      relation: son
+    - name: Morris K. Udall
+      relation: nephew
+    - name: Mark Udall
+      relation: cousin
+    - name: Gordon H. Smith
+      relation: cousin
+- id:
+    bioguide: L000480
+    thomas: "00709"
+    govtrack: 400246
+    opensecrets: N00001024
+    votesmart: 26982
+    icpsr: 15612
+    fec:
+      - H8NY20056
+    cspan: 6110
+    wikipedia: Nita Lowey
+    house_history: 17192
+    ballotpedia: Nita Lowey
+    maplight: 346
+    wikidata: Q460652
+    google_entity_id: kg:/m/03tv8l
+  name:
+    first: Nita
+    middle: M.
+    last: Lowey
+    official_full: Nita M. Lowey
+  bio:
+    birthday: 1937-07-05
+    gender: F
+  terms:
+    - type: rep
+      start: 1989-01-03
+      end: 1991-01-03
+      state: NY
+      district: 20
+      party: Democrat
+    - type: rep
+      start: 1991-01-03
+      end: 1993-01-03
+      state: NY
+      district: 20
+      party: Democrat
+    - type: rep
+      start: 1993-01-05
+      end: 1995-01-03
+      state: NY
+      district: 18
+      party: Democrat
+    - type: rep
+      start: 1995-01-04
+      end: 1997-01-03
+      state: NY
+      district: 18
+      party: Democrat
+    - type: rep
+      start: 1997-01-07
+      end: 1999-01-03
+      state: NY
+      district: 18
+      party: Democrat
+    - type: rep
+      start: 1999-01-06
+      end: 2001-01-03
+      state: NY
+      district: 18
+      party: Democrat
+    - type: rep
+      start: 2001-01-03
+      end: 2003-01-03
+      state: NY
+      district: 18
+      party: Democrat
+    - type: rep
+      start: 2003-01-07
+      end: 2005-01-03
+      state: NY
+      district: 18
+      party: Democrat
+      url: http://www.house.gov/lowey
+    - type: rep
+      start: 2005-01-04
+      end: 2007-01-03
+      state: NY
+      district: 18
+      party: Democrat
+      url: http://www.house.gov/lowey
+    - type: rep
+      start: 2007-01-04
+      end: 2009-01-03
+      state: NY
+      district: 18
+      party: Democrat
+      url: http://www.house.gov/lowey
+    - type: rep
+      start: 2009-01-06
+      end: 2011-01-03
+      state: NY
+      district: 18
+      party: Democrat
+      url: http://www.house.gov/lowey
+    - type: rep
+      start: 2011-01-05
+      end: 2013-01-03
+      state: NY
+      district: 18
+      party: Democrat
+      url: http://www.house.gov/lowey
+      address: 2365 Rayburn HOB; Washington DC 20515-3218
+      phone: 202-225-6506
+      fax: 202-225-0546
+      contact_form: http://lowey.house.gov/?sectionid=56&amp;sectiontree=56
+      office: 2365 Rayburn House Office Building
+    - type: rep
+      start: 2013-01-03
+      end: 2015-01-03
+      state: NY
+      party: Democrat
+      district: 17
+      url: http://lowey.house.gov
+      address: 2365 Rayburn HOB; Washington DC 20515-3217
+      phone: 202-225-6506
+      fax: 202-225-0546
+      contact_form: https://lowey.house.gov/contact-form/
+      office: 2365 Rayburn House Office Building
+      rss_url: http://www.house.gov/common/rss/?rss=18
+    - type: rep
+      start: 2015-01-06
+      end: 2017-01-03
+      state: NY
+      party: Democrat
+      district: 17
+      url: http://lowey.house.gov
+      address: 2365 Rayburn HOB; Washington DC 20515-3217
+      phone: 202-225-6506
+      fax: 202-225-0546
+      contact_form: https://lowey.house.gov/contact-form/
+      office: 2365 Rayburn House Office Building
+      rss_url: http://www.house.gov/common/rss/?rss=18
+    - type: rep
+      start: 2017-01-03
+      end: 2019-01-03
+      state: NY
+      district: 17
+      party: Democrat
+      phone: 202-225-6506
+      url: https://lowey.house.gov
+      rss_url: http://www.house.gov/common/rss/?rss=18
+      address: 2365 Rayburn House Office Building; Washington DC 20515-3217
+      office: 2365 Rayburn House Office Building
+      fax: 202-225-0546
+    - type: rep
+      start: 2019-01-03
+      end: 2021-01-03
+      state: NY
+      district: 17
+      party: Democrat
+      phone: 202-225-6506
+      address: 2365 Rayburn House Office Building Washington DC 20515-3217
+      office: 2365 Rayburn House Office Building
+      url: https://lowey.house.gov
+      rss_url: http://www.house.gov/common/rss/?rss=18
+- id:
+    bioguide: B001236
+    thomas: "01687"
+    lis: S343
+    govtrack: 400040
+    opensecrets: N00013873
+    votesmart: 27958
+    fec:
+      - H2AR03176
+      - S0AR00150
+    cspan: 92069
+    wikipedia: John Boozman
+    house_history: 10372
+    ballotpedia: John Boozman
+    maplight: 159
+    icpsr: 20101
+    wikidata: Q1344707
+    google_entity_id: kg:/m/024s3v
+    pictorial: 13420
+  name:
+    first: John
+    last: Boozman
+    official_full: John Boozman
+  bio:
+    birthday: 1950-12-10
+    gender: M
+  terms:
+    - type: rep
+      start: 2001-11-29
+      end: 2003-01-03
+      state: AR
+      district: 3
+      party: Republican
+    - type: rep
+      start: 2003-01-07
+      end: 2005-01-03
+      state: AR
+      district: 3
+      party: Republican
+      url: http://www.house.gov/boozman
+    - type: rep
+      start: 2005-01-04
+      end: 2007-01-03
+      state: AR
+      district: 3
+      party: Republican
+      url: http://www.house.gov/boozman
+    - type: rep
+      start: 2007-01-04
+      end: 2009-01-03
+      state: AR
+      district: 3
+      party: Republican
+      url: http://www.house.gov/boozman
+    - type: rep
+      start: 2009-01-06
+      end: 2011-01-03
+      state: AR
+      district: 3
+      party: Republican
+      url: http://www.boozman.house.gov/
+    - type: sen
+      start: 2011-01-05
+      end: 2017-01-03
+      state: AR
+      class: 3
+      party: Republican
+      url: http://www.boozman.senate.gov
+      address: 141 Hart Senate Office Building Washington DC 20510
+      phone: 202-224-4843
+      contact_form: http://www.boozman.senate.gov/public/index.cfm/e-mail-me
+      office: 141 Hart Senate Office Building
+      state_rank: senior
+      rss_url: http://www.boozman.senate.gov/public/index.cfm/rss/feed
+      fax: 202-228-1371
+    - type: sen
+      start: 2017-01-03
+      end: 2023-01-03
+      state: AR
+      class: 3
+      state_rank: senior
+      party: Republican
+      url: https://www.boozman.senate.gov/public
+      rss_url: http://www.boozman.senate.gov/public/index.cfm/rss/feed
+      address: 141 Hart Senate Office Building Washington DC 20510
+      office: 141 Hart Senate Office Building
+      phone: 202-224-4843
+      contact_form: https://www.boozman.senate.gov/public/index.cfm/contact
+      fax: 202-228-1371
+    - type: sen
+      start: 2023-01-03
+      end: 2029-01-03
+      state: AR
+      class: 3
+      state_rank: senior
+      party: Republican
+      url: https://www.boozman.senate.gov/public
+      rss_url: http://www.boozman.senate.gov/public/index.cfm/rss/feed
+      contact_form: https://www.boozman.senate.gov/public/index.cfm/contact
+      address: 555 Dirksen Senate Office Building Washington DC 20510
+      office: 555 Dirksen Senate Office Building
+      phone: 202-224-4843

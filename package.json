@@ -10,6 +10,7 @@
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --env-file-if-exists=.env scripts/migrate.ts",
+    "job:sync-members": "tsx --env-file-if-exists=.env src/jobs/sync-members.ts",
     "job:load-prices": "tsx --env-file-if-exists=.env src/jobs/load-prices.ts",
     "job:score-all": "tsx --env-file-if-exists=.env src/jobs/score-all.ts",
     "job:check-links": "tsx --env-file-if-exists=.env src/jobs/check-links.ts"
