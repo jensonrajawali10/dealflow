@@ -225,6 +225,8 @@ describe('countSentences', () => {
     ['The market will rally… maybe 10%.', 1],
     ['The market will rally . . . maybe 10%.', 1],
     ['Apple is a buy . . . I would own it here.', 1],
+    ['The market will rally .  .  . maybe 10%.', 1],
+    ['Apple is a buy .  .  . I would own it here.', 1],
     ['He said "sell." Then he bought.', 2],
     ['Buy Apple. Sell Microsoft. Hold the rest.', 3],
     ['Is it a buy? Yes! Buy it.', 3],

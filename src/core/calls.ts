@@ -95,8 +95,8 @@ const ABBREVIATIONS = new Set([
 const INITIALISM = /^(?:[a-z]\.)+$/i;
 /** A whole run of end punctuation, any closing quotes or brackets, then whitespace before more text. */
 const SENTENCE_END = /(?<![.!?…])([.!?…]+)["'”’)\]]*\s+(?=\S)/g;
-/** A spaced ellipsis: ". . ." or a longer run. */
-const SPACED_ELLIPSIS = /\.(?:\s\.){2,}/g;
+/** A spaced ellipsis: ". . .", ".  .  ." or a longer run. */
+const SPACED_ELLIPSIS = /\.(?:\s+\.){2,}/g;
 
 /**
  * Counts the sentences in a quote. Listed abbreviations, initialisms and ellipses ("...", "…", ". . .") don't end a
