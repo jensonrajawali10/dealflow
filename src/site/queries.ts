@@ -1,0 +1,290 @@
+import { format, parseISO, subMonths } from 'date-fns';
+import { and, asc, desc, eq, gte, inArray, or, type SQL } from 'drizzle-orm';
+import type { Db } from '../db/client';
+import {
+  asset,
+  call,
+  changeLog,
+  flag,
+  outcome,
+  person,
+  personStats,
+  portfolioDaily,
+  prices,
+  source,
+} from '../db/schema';
+import type { NotScorableReason, Verdict } from '../core/types';
+import { nyDate } from '../prices/calendar';
+import type { PortfolioDay } from '../scoring/portfolio';
+
+// Reads for the public pages. The site reads only what the scorer and the call writers stored; it computes nothing
+// that the scorer owns. Flag emails never leave this module: pages get only whether a call has an open flag.
+
+/** A verdict as the site shows it: the scorer's verdict, the rule it was judged under, and why it can't be scored. */
+export type VerdictView = { verdict: Verdict; rule: number | null; reason: NotScorableReason | null };
+
+type CallRow = typeof call.$inferSelect;
+type OutcomeRow = typeof outcome.$inferSelect;
+type JoinedCall = {
+  call: CallRow;
+  asset: typeof asset.$inferSelect | null;
+  source: typeof source.$inferSelect | null;
+  outcome: OutcomeRow | null;
+};
+
+export type PersonView = typeof person.$inferSelect;
+export type PersonStatsView = typeof personStats.$inferSelect;
+export type AssetView = { id: number; name: string; ticker: string | null; type: (typeof asset.$inferSelect)['type'] };
+export type SourceView = {
+  url: string;
+  archivedUrl: string | null;
+  outlet: string | null;
+  publishedAt: Date | null;
+  excerpt: string | null;
+  /** False once the link checker found the URL gone: the page then shows only the archived copy. */
+  linkOk: boolean;
+};
+/** Another call, as a link to it: enough to name it and show its verdict. */
+export type CallLink = Pick<CallRow, 'id' | 'madeAt' | 'type' | 'direction' | 'targetValue' | 'deadline' | 'claimText'> & {
+  verdict: VerdictView;
+};
+export type CallView = {
+  call: CallRow;
+  asset: AssetView | null;
+  source: SourceView | null;
+  outcome: OutcomeRow | null;
+  verdict: VerdictView;
+  /** The call before it in its thread: its previous_call_id (ruling R9e). */
+  before: CallLink | null;
+  /** The call after it: the one whose previous_call_id is this call. */
+  after: CallLink | null;
+  /** For a reaffirm, the call it reaffirms, whose verdict it carries (ruling R5d). */
+  reaffirms: CallLink | null;
+  /** Someone flagged the call and no reviewer has decided yet: it shows "Under review". */
+  openFlag: boolean;
+};
+/** A raw close (`close`, as price charts show it). */
+export type PricePoint = { date: string; close: number };
+/** A person's calls on one asset, newest first, with the asset's prices for its chart. Claims have no asset. */
+export type ThreadView = { asset: AssetView | null; calls: CallView[]; prices: PricePoint[] };
+export type PersonPage = {
+  person: PersonView;
+  /** Null until the scorer has written the person's row. */
+  stats: PersonStatsView | null;
+  /** The follow-the-calls portfolio, oldest day first. */
+  portfolio: PortfolioDay[];
+  latestCalls: CallView[];
+  /** Newest first: by each thread's latest call. */
+  threads: ThreadView[];
+};
+export type ChangeLogEntry = Pick<
+  typeof changeLog.$inferSelect,
+  'changedAt' | 'field' | 'oldValue' | 'newValue' | 'reason'
+>;
+export type CallPage = CallView & {
+  person: PersonView;
+  /** The calls in its thread, oldest first; just the call itself when it has no thread. */
+  thread: CallLink[];
+  /** Every correction since it was published, oldest first. */
+  changeLog: ChangeLogEntry[];
+};
+
+export type FlagInput = { callId: number; email: string; reason: string };
+export type FlagResult = { ok: true } | { ok: false; field: 'email' | 'reason' | 'call'; error: string };
+
+const LATEST_CALLS = 5;
+/** A thread's price chart starts this many months before its first call. */
+const CHART_LEAD_MONTHS = 1;
+const FLAG_REASON_MIN = 10;
+const FLAG_REASON_MAX = 2000;
+const EMAIL_MAX = 254;
+const EMAIL = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
+/** Ids are Postgres `serial` (int4) columns. */
+const MAX_ROW_ID = 2_147_483_647;
+
+/** Whether a value can be a row id; anything else can't match a call, so it isn't sent to the database. */
+const isRowId = (id: unknown): id is number => Number.isInteger(id) && (id as number) > 0 && (id as number) <= MAX_ROW_ID;
+
+/** Everything the person page shows, or null for an unknown slug. */
+export async function getPersonPage(db: Db, slug: string): Promise<PersonPage | null> {
+  const [p] = await db.select().from(person).where(eq(person.slug, slug));
+  if (!p) return null;
+  const [stats] = await db.select().from(personStats).where(eq(personStats.personId, p.id));
+  const portfolio = await db
+    .select({
+      date: portfolioDaily.date,
+      value: portfolioDaily.value,
+      benchmarkValue: portfolioDaily.benchmarkValue,
+      inverseValue: portfolioDaily.inverseValue,
+    })
+    .from(portfolioDaily)
+    .where(eq(portfolioDaily.personId, p.id))
+    .orderBy(asc(portfolioDaily.date));
+  const ofPerson = eq(call.personId, p.id);
+  const views = toViews(await joinedCalls(db, ofPerson), await openFlagged(db, ofPerson));
+
+  const threads = new Map<number | null, ThreadView>();
+  for (const v of views) {
+    const key = v.asset?.id ?? null;
+    const thread = threads.get(key) ?? { asset: v.asset, calls: [], prices: [] };
+    thread.calls.push(v);
+    threads.set(key, thread);
+  }
+  await attachPrices(db, [...threads.values()]);
+  return {
+    person: p,
+    stats: stats ?? null,
+    portfolio,
+    latestCalls: views.slice(0, LATEST_CALLS),
+    threads: [...threads.values()],
+  };
+}
+
+/** Everything the call page shows, or null for an unknown id. */
+export async function getCallPage(db: Db, id: number): Promise<CallPage | null> {
+  const [self] = await db.select().from(call).where(eq(call.id, id));
+  if (!self) return null;
+  const linked = [id, self.previousCallId, self.reaffirmsCallId].filter((x): x is number => x !== null);
+  const related = or(
+    inArray(call.id, linked),
+    eq(call.previousCallId, id),
+    self.threadId === null ? undefined : eq(call.threadId, self.threadId),
+  );
+  const views = toViews(await joinedCalls(db, related), await openFlagged(db, eq(call.id, id)));
+  const view = views.find((v) => v.call.id === id)!;
+  const [p] = await db.select().from(person).where(eq(person.id, self.personId));
+  const changes = await db
+    .select({
+      changedAt: changeLog.changedAt,
+      field: changeLog.field,
+      oldValue: changeLog.oldValue,
+      newValue: changeLog.newValue,
+      reason: changeLog.reason,
+    })
+    .from(changeLog)
+    .where(eq(changeLog.callId, id))
+    .orderBy(asc(changeLog.changedAt), asc(changeLog.id));
+  const inThread = self.threadId === null ? [view] : views.filter((v) => v.call.threadId === self.threadId);
+  return { ...view, person: p, thread: inThread.reverse().map(toLink), changeLog: changes };
+}
+
+/**
+ * Stores a reader's flag as an open flag, which puts the call under review. Checks the email's shape and that the
+ * reason has at least 10 characters (both trimmed) and that the call exists; on a problem it writes nothing and
+ * says which field to fix.
+ */
+export async function submitFlag(db: Db, input: FlagInput): Promise<FlagResult> {
+  const email = input.email.trim();
+  const reason = input.reason.trim();
+  if (email.length > EMAIL_MAX || !EMAIL.test(email)) {
+    return { ok: false, field: 'email', error: 'Enter a valid email address.' };
+  }
+  if (reason.length < FLAG_REASON_MIN) {
+    return { ok: false, field: 'reason', error: `Give a reason of at least ${FLAG_REASON_MIN} characters.` };
+  }
+  if (reason.length > FLAG_REASON_MAX) {
+    return { ok: false, field: 'reason', error: `Keep the reason to ${FLAG_REASON_MAX.toLocaleString('en-US')} characters.` };
+  }
+  const [found] = isRowId(input.callId)
+    ? await db.select({ id: call.id }).from(call).where(eq(call.id, input.callId))
+    : [];
+  if (!found) return { ok: false, field: 'call', error: 'This call does not exist.' };
+  await db.insert(flag).values({ callId: found.id, email, reason });
+  return { ok: true };
+}
+
+/** Calls with their asset, source and outcome, newest first: by made_at, then id. */
+function joinedCalls(db: Db, where: SQL | undefined): Promise<JoinedCall[]> {
+  return db
+    .select({ call, asset, source, outcome })
+    .from(call)
+    .leftJoin(asset, eq(asset.id, call.assetId))
+    .leftJoin(source, eq(source.id, call.sourceId))
+    .leftJoin(outcome, eq(outcome.callId, call.id))
+    .where(where)
+    .orderBy(desc(call.madeAt), desc(call.id));
+}
+
+/** Ids of the calls matching `where` that have an open flag. */
+async function openFlagged(db: Db, where: SQL): Promise<Set<number>> {
+  const rows = await db
+    .selectDistinct({ callId: flag.callId })
+    .from(flag)
+    .innerJoin(call, eq(call.id, flag.callId))
+    .where(and(eq(flag.status, 'open'), where));
+  return new Set(rows.map((r) => r.callId));
+}
+
+/** Views of calls given newest first. Links resolve among the given calls only, so pass every call they point to. */
+function toViews(rows: JoinedCall[], flagged: Set<number>): CallView[] {
+  const links = new Map(rows.map((r) => [r.call.id, toLink(r)]));
+  const after = new Map<number, CallLink>();
+  for (const r of [...rows].reverse()) {
+    // Oldest first, so a call pointed at twice (never written by insertCall) gets the earlier one as its next.
+    const before = r.call.previousCallId;
+    if (before !== null && !after.has(before)) after.set(before, links.get(r.call.id)!);
+  }
+  const linkTo = (id: number | null) => (id === null ? null : (links.get(id) ?? null));
+  return rows.map((r) => ({
+    call: r.call,
+    asset: r.asset && { id: r.asset.id, name: r.asset.name, ticker: r.asset.ticker, type: r.asset.type },
+    source: r.source && {
+      url: r.source.url,
+      archivedUrl: r.source.archivedUrl,
+      outlet: r.source.outlet,
+      publishedAt: r.source.publishedAt,
+      excerpt: r.source.excerpt,
+      linkOk: r.source.linkOk,
+    },
+    outcome: r.outcome,
+    verdict: links.get(r.call.id)!.verdict,
+    before: linkTo(r.call.previousCallId),
+    after: after.get(r.call.id) ?? null,
+    reaffirms: linkTo(r.call.reaffirmsCallId),
+    openFlag: flagged.has(r.call.id),
+  }));
+}
+
+function toLink({ call: c, outcome: o }: { call: CallRow; outcome: OutcomeRow | null }): CallLink {
+  const { id, madeAt, type, direction, targetValue, deadline, claimText } = c;
+  return { id, madeAt, type, direction, targetValue, deadline, claimText, verdict: verdictOf(c, o) };
+}
+
+/**
+ * The scorer's verdict and rule. Before the scorer has run, a call stored as not scorable already says why, and any
+ * other call shows its status (open).
+ */
+function verdictOf(c: CallRow, o: OutcomeRow | null): VerdictView {
+  if (o) {
+    const reason = o.verdict === 'not_scorable' ? (o.notScorableReason ?? c.notScorableReason) : null;
+    return { verdict: o.verdict, rule: o.rule, reason };
+  }
+  if (c.notScorableReason !== null) return { verdict: 'not_scorable', rule: null, reason: c.notScorableReason };
+  return { verdict: c.status, rule: null, reason: null };
+}
+
+/** Fills each asset thread's raw closes, from a month before its first call to the latest close. */
+async function attachPrices(db: Db, threads: ThreadView[]): Promise<void> {
+  const starts = new Map<number, string>();
+  for (const t of threads) {
+    if (!t.asset) continue;
+    const first = t.calls.reduce((min, v) => (callDay(v.call) < min ? callDay(v.call) : min), callDay(t.calls[0].call));
+    starts.set(t.asset.id, format(subMonths(parseISO(first), CHART_LEAD_MONTHS), 'yyyy-MM-dd'));
+  }
+  if (starts.size === 0) return;
+  const from = [...starts.values()].reduce((min, d) => (d < min ? d : min));
+  const rows = await db
+    .select({ assetId: prices.assetId, date: prices.date, close: prices.close })
+    .from(prices)
+    .where(and(inArray(prices.assetId, [...starts.keys()]), gte(prices.date, from)))
+    .orderBy(asc(prices.assetId), asc(prices.date));
+  const byAsset = new Map(threads.filter((t) => t.asset).map((t) => [t.asset!.id, t.prices]));
+  for (const r of rows) {
+    if (r.date >= starts.get(r.assetId)!) byAsset.get(r.assetId)!.push({ date: r.date, close: r.close });
+  }
+}
+
+/** The day a call is placed on a chart: a trade's trade date, any other call's New York date. */
+export function callDay(c: Pick<CallRow, 'type' | 'tradeDate' | 'madeAt'>): string {
+  return c.type === 'trade' && c.tradeDate ? c.tradeDate : nyDate(c.madeAt);
+}

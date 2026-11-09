@@ -1,0 +1,430 @@
+/**
+ * Loads made-up demo data, every name labeled "Demo", for the dev server and the end-to-end tests. Never for
+ * production: it refuses a DATABASE_URL that isn't `pglite:` unless run with --demo, and it fills only an empty
+ * database. --fresh deletes the PGlite folder first (pglite:<folder> only).
+ *
+ *   DATABASE_URL=pglite:.pglite-demo npx tsx scripts/seed-demo.ts --fresh
+ *   DATABASE_URL=pglite:.pglite-demo npx next dev        then open http://localhost:3000/people/dana-demo
+ *
+ * Calls and their sources go in through insertCall and updateCall, like real ones. The scorer's tables (call status,
+ * outcome, portfolio_daily, person_stats) are written directly, computed from the made-up prices below, so the demo
+ * needs no scoring run.
+ */
+import { rmSync } from 'node:fs';
+import { addMonths, format, parseISO } from 'date-fns';
+import { count, eq } from 'drizzle-orm';
+import { insertCall, updateCall, type NewSource } from '../src/core/calls';
+import type { Direction, NotScorableReason } from '../src/core/types';
+import { getDb, migrate, type Db } from '../src/db/client';
+import { asset, assetTicker, call, outcome, person, personStats, portfolioDaily, prices, source } from '../src/db/schema';
+import { Calendar } from '../src/prices/calendar';
+import type { PriceLookup } from '../src/prices/store';
+import { buildPortfolio, type PortfolioResult } from '../src/scoring/portfolio';
+import type { Position } from '../src/scoring/threads';
+
+/** The last made-up close: open calls are measured to it. */
+const TODAY = '2026-11-06';
+const FIRST_DAY = '2023-11-01';
+const ARGS = ['--fresh', '--demo'];
+
+type AssetKey = 'spy' | 'motors' | 'foods' | 'index';
+type OutcomeRow = typeof outcome.$inferInsert;
+
+const ASSETS: Record<AssetKey, typeof asset.$inferInsert> = {
+  spy: { slug: 'demo-spy', ticker: 'SPY', name: 'SPDR S&P 500 ETF (demo prices)', type: 'etf' },
+  motors: { slug: 'demo-motors', ticker: 'DMOT', name: 'Demo Motors', type: 'stock' },
+  foods: { slug: 'demo-foods', ticker: 'DFOO', name: 'Demo Foods', type: 'stock' },
+  index: { slug: 'demo-500', name: 'Demo 500 index', type: 'index' },
+};
+
+/** Made-up closes: straight lines (in log terms) between these points, plus a small wiggle. The index is SPY × 10.6. */
+const PATHS: Record<Exclude<AssetKey, 'index'>, [string, number][]> = {
+  spy: [
+    ['2023-11-01', 450],
+    ['2024-01-11', 470],
+    ['2025-01-10', 540],
+    ['2025-03-04', 535],
+    ['2026-03-04', 580],
+    ['2026-06-02', 590],
+    ['2026-11-06', 615],
+  ],
+  motors: [
+    ['2023-11-01', 95],
+    ['2024-01-11', 100],
+    ['2024-06-03', 112],
+    ['2025-01-10', 136],
+    ['2025-03-04', 140],
+    ['2026-03-04', 121],
+    ['2026-06-02', 118],
+    ['2026-11-06', 127],
+  ],
+  foods: [
+    ['2023-11-01', 41],
+    ['2024-02-06', 40],
+    ['2025-02-06', 58],
+    ['2025-05-13', 56],
+    ['2026-11-06', 61],
+  ],
+};
+const INDEX_PER_SPY = 10.6;
+const WIGGLE_PHASE: Record<Exclude<AssetKey, 'index'>, number> = { spy: 0, motors: 1.3, foods: 2.6 };
+
+const PEOPLE = {
+  dana: { slug: 'dana-demo', name: 'Dana Demo', group: 'tv', role: 'Demo TV host', organization: 'Demo Network' },
+  sam: { slug: 'sam-demo', name: 'Sam Demo', group: 'strategist', role: 'Demo chief strategist', organization: 'Demo Bank' },
+  riley: { slug: 'riley-demo', name: 'Riley Demo', group: 'tv', role: 'Demo show guest', organization: 'Demo Network' },
+} satisfies Record<string, typeof person.$inferInsert>;
+type PersonKey = keyof typeof PEOPLE;
+
+type DemoCall = {
+  key: string;
+  person: PersonKey;
+  asset: AssetKey;
+  day: string;
+  quote: string;
+  direction?: Direction;
+  target?: { value: number; deadline: string };
+  /** Known when the call is stored (rule 4). */
+  notScorable?: NotScorableReason;
+  /** Found by the scorer. */
+  scorerNotScorable?: NotScorableReason;
+  /** A "still a buy": scored on the call it reaffirms (ruling R5d). */
+  reaffirms?: string;
+  brokenLink?: boolean;
+};
+
+const CALLS: DemoCall[] = [
+  { key: 'motorsBuy', person: 'dana', asset: 'motors', day: '2024-01-10', direction: 'bullish', quote: 'Demo quote: Demo Motors is a buy here.' },
+  { key: 'foodsSell', person: 'dana', asset: 'foods', day: '2024-02-05', direction: 'bearish', quote: 'Demo quote: sell Demo Foods now.' },
+  {
+    key: 'motorsStill',
+    person: 'dana',
+    asset: 'motors',
+    day: '2024-06-03',
+    direction: 'bullish',
+    reaffirms: 'motorsBuy',
+    quote: 'Demo quote: Demo Motors is still a buy.',
+  },
+  { key: 'motorsSell', person: 'dana', asset: 'motors', day: '2025-03-03', direction: 'bearish', quote: 'Demo quote: time to sell Demo Motors.' },
+  {
+    key: 'foodsVague',
+    person: 'dana',
+    asset: 'foods',
+    day: '2025-05-12',
+    notScorable: 'vague',
+    brokenLink: true,
+    quote: 'Demo quote: Demo Foods could get interesting from here.',
+  },
+  { key: 'motorsAgain', person: 'dana', asset: 'motors', day: '2026-06-01', direction: 'bullish', quote: 'Demo quote: Demo Motors is a buy again.' },
+  {
+    key: 'samTarget',
+    person: 'sam',
+    asset: 'index',
+    day: '2026-03-02',
+    target: { value: 6600, deadline: '2027-06-30' },
+    quote: 'Demo quote: we see the Demo 500 at 6,600 by the end of June 2027.',
+  },
+  {
+    key: 'samLate',
+    person: 'sam',
+    asset: 'index',
+    day: '2026-10-15',
+    target: { value: 6300, deadline: '2026-12-31' },
+    scorerNotScorable: 'late_target',
+    quote: 'Demo quote: our year-end target for the Demo 500 is 6,300.',
+  },
+  { key: 'rileyVague', person: 'riley', asset: 'motors', day: '2025-09-08', notScorable: 'vague', quote: 'Demo quote: Demo Motors could surprise people.' },
+  {
+    key: 'rileyIf',
+    person: 'riley',
+    asset: 'foods',
+    day: '2025-10-06',
+    direction: 'bullish',
+    notScorable: 'conditional',
+    quote: 'Demo quote: if rates fall, Demo Foods goes higher.',
+  },
+];
+
+const CORRECTION = {
+  call: 'foodsSell',
+  excerpt: 'Demo quote: sell Demo Foods before the next earnings report.',
+  reason: 'Matched the quote to the show transcript.',
+};
+
+async function main() {
+  const db = await openDemoDb();
+  try {
+    await seed(db);
+  } finally {
+    const client = db.$client as { close?: () => Promise<void>; end?: () => Promise<void> };
+    await (client.close?.() ?? client.end?.());
+  }
+}
+
+/** Opens the database named by DATABASE_URL after the production guards, migrated and empty. */
+async function openDemoDb(): Promise<Db> {
+  const url = process.env.DATABASE_URL;
+  const args = process.argv.slice(2);
+  const unknown = args.filter((a) => !ARGS.includes(a));
+  if (unknown.length > 0) throw new Error(`Unknown option ${unknown.join(', ')}; seed-demo takes ${ARGS.join(' and ')}`);
+  if (!url) throw new Error('DATABASE_URL is not set');
+  if (!url.startsWith('pglite:') && !args.includes('--demo')) {
+    throw new Error(
+      'seed-demo writes made-up data, so it only runs on a local PGlite database (DATABASE_URL=pglite:<folder>). ' +
+        'To load it into another throwaway database on purpose, add --demo.',
+    );
+  }
+  if (args.includes('--fresh')) {
+    const folder = url.startsWith('pglite:') ? url.slice('pglite:'.length) : '';
+    if (folder === '' || folder === 'memory') throw new Error('--fresh needs DATABASE_URL=pglite:<folder>');
+    rmSync(folder, { recursive: true, force: true });
+  }
+  const db = getDb(url);
+  await migrate(db);
+  const [people] = await db.select({ n: count() }).from(person);
+  const [assets] = await db.select({ n: count() }).from(asset);
+  if (people.n > 0 || assets.n > 0) {
+    throw new Error('seed-demo fills only an empty database, and this one has people or assets. Use a new folder or --fresh.');
+  }
+  return db;
+}
+
+async function seed(db: Db) {
+  const days = weekdays(FIRST_DAY, TODAY);
+  const cal = Calendar.fromDates(days);
+
+  const assetIds = {} as Record<AssetKey, number>;
+  for (const key of Object.keys(ASSETS) as AssetKey[]) {
+    const [row] = await db.insert(asset).values(ASSETS[key]).returning();
+    assetIds[key] = row.id;
+    const ticker = ASSETS[key].ticker;
+    if (ticker) await db.insert(assetTicker).values({ assetId: row.id, ticker, validFrom: FIRST_DAY });
+  }
+  await db.update(asset).set({ returnProxyAssetId: assetIds.spy }).where(eq(asset.id, assetIds.index));
+
+  const series = makePrices(days);
+  const priceRows = (Object.keys(series) as AssetKey[]).flatMap((key) =>
+    days.map((date, i) => ({ assetId: assetIds[key], date, close: series[key][i], adjClose: series[key][i] })),
+  );
+  for (let i = 0; i < priceRows.length; i += 1000) await db.insert(prices).values(priceRows.slice(i, i + 1000));
+  const px = (key: AssetKey, day: string) => series[key][days.indexOf(cal.lastTradingDayOnOrBefore(day)!)];
+
+  const personIds = {} as Record<PersonKey, number>;
+  for (const key of Object.keys(PEOPLE) as PersonKey[]) {
+    const [row] = await db.insert(person).values(PEOPLE[key]).returning();
+    personIds[key] = row.id;
+  }
+
+  // Calls, through insertCall like any importer.
+  const callIds: Record<string, number> = {};
+  for (const c of CALLS) {
+    const madeAt = new Date(`${c.day}T17:00:00Z`); // midday in New York
+    const url = `https://example.com/demo/${PEOPLE[c.person].slug}/${c.key.toLowerCase()}`;
+    const src: NewSource = {
+      url,
+      archivedUrl: `https://web.archive.org/web/${c.day.replaceAll('-', '')}170000/${url}`,
+      outlet: PEOPLE[c.person].organization,
+      publishedAt: madeAt,
+      excerpt: c.quote,
+    };
+    callIds[c.key] = await insertCall(db, {
+      personId: personIds[c.person],
+      assetId: assetIds[c.asset],
+      type: c.target ? 'target' : 'stance',
+      direction: c.direction,
+      targetValue: c.target?.value,
+      deadline: c.target?.deadline,
+      madeAt,
+      notScorableReason: c.notScorable,
+      source: src,
+    });
+    if (c.brokenLink) {
+      const [{ sourceId }] = await db.select({ sourceId: call.sourceId }).from(call).where(eq(call.id, callIds[c.key]));
+      await db.update(source).set({ linkOk: false, checkedAt: new Date(`${TODAY}T06:00:00Z`) }).where(eq(source.id, sourceId!));
+    }
+  }
+  const fixed = CALLS.find((c) => c.key === CORRECTION.call)!;
+  const [old] = await db
+    .select()
+    .from(source)
+    .innerJoin(call, eq(call.sourceId, source.id))
+    .where(eq(call.id, callIds[fixed.key]));
+  await updateCall(
+    db,
+    callIds[fixed.key],
+    {
+      source: {
+        url: old.source.url,
+        archivedUrl: old.source.archivedUrl!,
+        outlet: old.source.outlet!,
+        publishedAt: old.source.publishedAt!,
+        excerpt: CORRECTION.excerpt,
+      },
+    },
+    CORRECTION.reason,
+  );
+
+  // What the scorer would write: outcomes, call statuses, portfolios and stats.
+  const outcomes = new Map<string, OutcomeRow>();
+  const positions: Record<PersonKey, (Position & { returnAssetId: number })[]> = { dana: [], sam: [], riley: [] };
+  for (const c of CALLS) {
+    const callId = callIds[c.key];
+    const reason = c.notScorable ?? c.scorerNotScorable;
+    let row: OutcomeRow;
+    if (reason) {
+      row = { callId, rule: 4, verdict: 'not_scorable', notScorableReason: reason };
+    } else if (c.reaffirms) {
+      row = { ...outcomes.get(c.reaffirms)!, callId };
+    } else {
+      const entry = cal.firstTradingDayAfter(c.day)!;
+      if (c.target) {
+        const level = px(c.asset, entry);
+        row = { callId, rule: 2, verdict: 'open', entryDate: entry, entryPrice: level, assetReturn: px(c.asset, TODAY) / level - 1 };
+        const side = c.target.value > level ? 1 : -1;
+        positions[c.person].push({ callId, side, entryDate: entry, exitDate: null, exitReason: null, returnAssetId: assetIds.spy });
+      } else {
+        const side = c.direction === 'bearish' ? -1 : 1;
+        const anniversary = format(addMonths(parseISO(entry), 12), 'yyyy-MM-dd');
+        const exit = anniversary <= TODAY ? cal.lastTradingDayOnOrBefore(anniversary)! : null;
+        row = stanceOutcome(callId, c.asset, side, entry, exit, px);
+        const exitReason = exit === null ? null : 'window';
+        positions[c.person].push({ callId, side, entryDate: entry, exitDate: exit, exitReason, returnAssetId: assetIds[c.asset] });
+      }
+    }
+    outcomes.set(c.key, row);
+    const reaffirmed = c.reaffirms ? { tradeRole: 'reaffirms' as const, reaffirmsCallId: callIds[c.reaffirms] } : {};
+    await db.update(call).set({ status: row.verdict, ...reaffirmed }).where(eq(call.id, callId));
+  }
+  await db.insert(outcome).values([...outcomes.values()]);
+
+  const lookup = priceLookup(series, assetIds, days);
+  for (const key of Object.keys(PEOPLE) as PersonKey[]) {
+    const portfolio = buildPortfolio(positions[key], lookup, assetIds.spy, cal, TODAY);
+    const rows = (portfolio?.days ?? []).map((d) => ({ personId: personIds[key], ...d }));
+    for (let i = 0; i < rows.length; i += 1000) await db.insert(portfolioDaily).values(rows.slice(i, i + 1000));
+    const mine = CALLS.filter((c) => c.person === key);
+    await db.insert(personStats).values(stats(personIds[key], key, mine, outcomes, portfolio));
+  }
+
+  console.log(
+    `Demo data loaded (made up, for dev and tests only): ${CALLS.length} calls by ${Object.keys(PEOPLE).length} demo ` +
+      `people. Open /people/${PEOPLE.dana.slug}, /people/${PEOPLE.sam.slug} or /people/${PEOPLE.riley.slug}.`,
+  );
+}
+
+/** Rule 1 on a stock: the call's return against SPY over its window (to TODAY while open), plus 1- and 3-month context. */
+function stanceOutcome(
+  callId: number,
+  key: AssetKey,
+  side: 1 | -1,
+  entry: string,
+  exit: string | null,
+  px: (key: AssetKey, day: string) => number,
+): OutcomeRow {
+  const end = exit ?? TODAY;
+  const ret = (k: AssetKey, to: string) => px(k, to) / px(k, entry) - 1;
+  const assetReturn = ret(key, end);
+  const benchmarkReturn = ret('spy', end);
+  const excessReturn = assetReturn - benchmarkReturn;
+  /** The return `months` after entry, for the asset or SPY; null until that day has passed. */
+  const after = (k: AssetKey, months: number) => {
+    const day = format(addMonths(parseISO(entry), months), 'yyyy-MM-dd');
+    return day <= TODAY ? ret(k, day) : null;
+  };
+  return {
+    callId,
+    rule: 1,
+    verdict: exit === null ? 'open' : side * excessReturn > 0 ? 'right' : 'wrong',
+    entryDate: entry,
+    entryPrice: px(key, entry),
+    exitDate: exit,
+    exitPrice: exit === null ? null : px(key, exit),
+    assetReturn,
+    benchmarkReturn,
+    excessReturn,
+    ret1m: after(key, 1),
+    ret3m: after(key, 3),
+    benchmark1m: after('spy', 1),
+    benchmark3m: after('spy', 3),
+  };
+}
+
+/** person_stats as the scorer computes them: reaffirms don't count separately (ruling R7b). */
+function stats(
+  personId: number,
+  key: PersonKey,
+  mine: DemoCall[],
+  outcomes: Map<string, OutcomeRow>,
+  portfolio: PortfolioResult | null,
+): typeof personStats.$inferInsert {
+  const counted = mine.filter((c) => !c.reaffirms && outcomes.get(c.key)!.verdict !== 'not_scorable');
+  const closed = counted.filter((c) => ['right', 'wrong'].includes(outcomes.get(c.key)!.verdict));
+  const right = closed.filter((c) => outcomes.get(c.key)!.verdict === 'right').length;
+  const made = counted.map((c) => Date.parse(c.day)).sort((a, b) => a - b);
+  return {
+    personId,
+    group: PEOPLE[key].group,
+    cagr: portfolio?.cagr ?? null,
+    benchmarkCagr: portfolio?.benchmarkCagr ?? null,
+    gap: portfolio?.gap ?? null,
+    inverseGap: portfolio?.inverseGap ?? null,
+    hitRate: closed.length > 0 ? right / closed.length : null,
+    closedScored: closed.length,
+    scorableCalls: counted.length,
+    allCalls: mine.length,
+    scorableShare: mine.length > 0 ? counted.length / mine.length : null,
+    spanDays: made.length > 0 ? Math.round((made[made.length - 1] - made[0]) / 86_400_000) : null,
+    eligible: false, // a handful of demo calls is far from the 20-call, 2-year minimum
+  };
+}
+
+/** Monday-to-Friday dates from `from` to `to`: the demo's trading days. */
+function weekdays(from: string, to: string): string[] {
+  const out: string[] = [];
+  for (let t = Date.parse(`${from}T00:00:00Z`); t <= Date.parse(`${to}T00:00:00Z`); t += 86_400_000) {
+    const d = new Date(t);
+    if (d.getUTCDay() !== 0 && d.getUTCDay() !== 6) out.push(d.toISOString().slice(0, 10));
+  }
+  return out;
+}
+
+/** Closes per asset on each of `days`, rounded to cents. */
+function makePrices(days: string[]): Record<AssetKey, number[]> {
+  const path = (key: Exclude<AssetKey, 'index'>) =>
+    days.map((day, i) => {
+      const wiggle = 1 + 0.012 * Math.sin(i / 4.1 + WIGGLE_PHASE[key]) + 0.006 * Math.sin(i / 1.7 + 2 * WIGGLE_PHASE[key]);
+      return Math.round(along(PATHS[key], day) * wiggle * 100) / 100;
+    });
+  const spy = path('spy');
+  return { spy, motors: path('motors'), foods: path('foods'), index: spy.map((p) => Math.round(p * INDEX_PER_SPY * 100) / 100) };
+}
+
+/** The price on `day` on a path of points, joined by constant growth between them. */
+function along(points: [string, number][], day: string): number {
+  if (day <= points[0][0]) return points[0][1];
+  for (let i = 1; i < points.length; i++) {
+    const [d1, p1] = points[i];
+    if (day > d1) continue;
+    const [d0, p0] = points[i - 1];
+    const t = (Date.parse(day) - Date.parse(d0)) / (Date.parse(d1) - Date.parse(d0));
+    return p0 * (p1 / p0) ** t;
+  }
+  return points[points.length - 1][1];
+}
+
+/** The PriceLookup buildPortfolio reads: the close on or before a date (close and adj_close are equal here). */
+function priceLookup(series: Record<AssetKey, number[]>, ids: Record<AssetKey, number>, days: string[]): PriceLookup {
+  const byId = new Map((Object.keys(ids) as AssetKey[]).map((k) => [ids[k], series[k]]));
+  const lookup = (assetId: number, date: string) => {
+    const list = byId.get(assetId);
+    let i = days.length - 1;
+    while (i >= 0 && days[i] > date) i--;
+    return list && i >= 0 ? { date: days[i], value: list[i] } : null;
+  };
+  return Object.assign(lookup, { flush: async () => {} });
+}
+
+main().catch((err) => {
+  console.error(err instanceof Error ? err.message : err);
+  process.exit(1);
+});
