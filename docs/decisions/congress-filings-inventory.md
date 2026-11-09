@@ -17,20 +17,22 @@ Two public lists exist. Neither is complete on its own.
    - The table has **no filing date**.
    - Names look like `BENISHEK, HON. DAN` (2012-2013) or `Andrews, Mr.. Robert E.` (2014 on). Office is `MI01` or `Former Member (NJ01)`.
 
-What each list holds (run of 2026-11-10):
+What each list holds (run of 2026-11-10 with `--refresh`, which fetched every year's ZIP and search again):
 
 | Filing year | ZIP index PTRs | Search PTRs | Merged by DocID |
 |---|---|---|---|
 | 2012 | 0 | 197 (190 original, 7 amendments) | 197 |
 | 2013 | 8, all filed in 2014 | 786 (713 original, 73 amendments) | 786 |
-| 2014 | 0: the ZIP is truncated (11 filings of any type) | 708 | 708 |
+| 2014 | 708, the same DocIDs as the search, each with a filing date (667 in 2014, 41 in 2015) | 708 | 708 |
 | 2015 to 2025 | the same DocIDs as the search, plus one only in the ZIP in each of 2022, 2023 and 2025 (8218652, 8219483, 20029046) | | |
 | 2026 | 457 | 460: three are not in the ZIP yet | 460 |
 
-So `listHouseFilings` must use the search for 2012 to 2014. Merging both lists for every year costs one request per year more and also picks up the newest filings. Where the filing date comes from:
-- the ZIP, when the DocID is in it;
-- for an electronic PTR missing from the ZIP (the 285 of 2014, and new filings), the PDF's last line `Digitally Signed: <name> , MM/DD/YYYY`. It equals the ZIP's `FilingDate` in all 309 electronic PTRs compared;
-- for a scanned PTR missing from the ZIP (all of 2012 and 2013, 423 of 2014), only the image shows it, so Plan 3 reads it.
+The Clerk rebuilds the yearly ZIPs, and a build can be incomplete. 2014's build of 7 Nov 2026 held 11 filings and no PTR; its build of 9 Nov holds 2,788 filings, 708 of them PTRs. On 9 Nov at 22:42 UTC, just before the `--refresh` run, the 2012-2024 ZIPs carried `Last-Modified: Mon, 09 Nov 2026 14:00 GMT` and 2025-2026 carried 6 Nov. Apart from 2014, every ZIP held the same content as the copy cached earlier that day.
+
+So `listHouseFilings` merges the search into every year's list. That is the rule, not an option: the search is the only list for 2012 and 2013, it holds new filings before the ZIP does, and it keeps a truncated ZIP build from dropping filings. Where the filing date comes from:
+- the ZIP, when the DocID is in it: every PTR of 2014 to 2025, 2013's 8 and 457 of 2026's 460;
+- for an electronic PTR missing from the ZIP (a filing newer than the ZIP, or one a truncated build dropped), the PDF's last line `Digitally Signed: <name> , MM/DD/YYYY`. It equals the ZIP's `FilingDate` in all 337 electronic PTRs compared, 13 of them from 2014;
+- for a scanned PTR missing from the ZIP (the 975 of 2012-2013: all 197 of 2012 and 778 of 2013's 786; also a paper filing newer than the ZIP, such as 9116399 in 2026), only the image shows it, so Plan 3 reads it.
 
 The 80 amendments of 2012-2013 are separate scanned filings. Only the search's `PTR Amendment` label marks them, because `parseHousePtr` gets no text from a scan.
 
@@ -91,9 +93,11 @@ True of all three:
 
 ## Findings that change the plan
 
-1. **Coverage starts in 2012, but through the search.** The yearly ZIPs miss 2012-2014 (above). Before 2015 most filings are scans.
+1. **Coverage starts in 2012, but through the search.** The yearly ZIPs miss 2012 and 2013, and a ZIP build can be truncated (2014's held no PTR for a time), so the search is merged into every year's list (above). Before 2015 most filings are scans.
 2. **Scanned filings are known from the DocID alone** (the rule above).
-3. **Amended filings carry no original DocID.** An amended row says `Filing Status: Amended` (the value can be lowercase in layout B) and shows a 10-digit row ID in the ID column (`2000018248`), but nothing names the original filing. So `amendsDocId` is null for every House PTR, and ruling R2-3 (match existing calls by asset, trade date, kind and owner) is the only way to apply an amendment; ruling R2-8 adds the per-row and per-filing `amended` flags. Amended examples: 20007120 (2017, fixture), 20009370 (2018), 20025257 (2024), 20030594 (2025), 20035042 (2026), 20005873 (2016, two bond rows).
+3. **A row's Filing Status is New, Amended or Deleted, and nothing names the original filing.** An amended row says `Filing Status: Amended` (the value can be lowercase in layout B) and shows a 10-digit row ID in the ID column (`2000018248`), but nothing names the original filing. So `amendsDocId` is null for every House PTR, and ruling R2-3 (match existing calls by asset, trade date, kind and owner) is the only way to apply an amendment; ruling R2-8 adds the per-row and per-filing `amended` flags. Amended examples: 20007120 (2017, fixture), 20009370 (2018), 20025257 (2024), 20030594 (2025), 20035042 (2026), 20005873 (2016, two bond rows).
+   - **Deleted rows.** `Filing Status: Deleted` withdraws a transaction reported earlier. 20021509 (Dean Phillips, filed 08/13/2022, layout C; `PTR Original` in the search, like every PTR from 2014 on, and FilingType `P` in the ZIP) has one row: `2000075320 | Abbott Laboratories (ABT) [ST] | P | 01/05/2021 | 02/08/2021 | $1,001 - $15,000`, with `Filing Status: Deleted`, `Subholding Of: - Trust 1` and a row ID. It withdraws one of two identical ABT purchase rows in his PTR 20018175 (filed 02/13/2021), the one under Trust 1. R2-8's boolean `amended` cannot express this. A parser that knows only New and Amended returns the row as an ordinary purchase, and Task 5 would add a third bullish ABT call (`house:20021509:0`) to the two from 20018175, where the filer now reports one. How Tasks 3 and 5 treat a Deleted row waits on a controller ruling: for example a per-row status `new | amended | deleted`, or skipping the row with a logged reason and removing the matched call via R2-3 (whose key matches both 20018175 rows; removing either leaves the one still reported). 20021509 is the one-row fixture to pin that ruling.
+   - **A row ID does not by itself mean Amended.** In the 337 electronic PTRs downloaded so far (script samples and the layout survey), rows are New (3,224), Amended (8, in 7 filings) or Deleted (1, only in 20021509). Every Amended and Deleted row has a row ID and no New row has one, so the status, not the ID, tells the two apart.
 4. **Owner codes:** `SP` spouse, `JT` joint, `DC` dependent child, blank is the filer (`self`).
 5. **Options:** `[OP]` with the side in the Description; P or S in the type column buys or sells the option.
 
@@ -109,6 +113,7 @@ True of all three:
 | `8216060.pdf` | 2013 | scan | Paper filing (one rotated page, no text layer): `scanned: true`, no trades |
 
 Cases with no real example in the fixtures:
+- **Deleted row.** 20021509 (one row, layout C) is the example (finding 3). Its expected JSON depends on the controller's ruling on Deleted rows, so the fixture comes with that ruling.
 - **DC (dependent child).** Real PTRs have it (20002776 in layout A, also with `(BRK.B)`; 20010021 in B; 20027975 in C), but the three new slots went to an amended filing, layout B and puts. `DC` maps like `SP` and `JT`.
 - **ETF without a ticker.** Seen only in a 9-page filing, too long to fill by hand: 20017260 (2020, layout B) lists `IShares MSCI EM ESg Optimized [OT]` and `IShares Trust MSCI EAFE ESg Optimized [OT]`, with no ticker and the Description `ETF`. None of the 287 electronic PTRs examined used the `[EF]` code; the other ETFs carried a ticker, sometimes wrapped onto the next line (`(VdC) [ST]` in 20012439).
 - **CUSIP where the ticker goes.** Treasury notes in 2026 filings end the asset name with their CUSIP in parentheses: `US Treasury Note 3.5% DUE 1/31/30 (91282CGJ4) [GS]` (20034315, a one-row filing; also 20033945, 20034133, 20034473, 20034740). Elsewhere CUSIPs appear only in Description lines (20009556, 20011020, 20025891). A parser that takes the final parenthesized group as the ticker would return `91282CGJ4` here. Task 3 should treat a group that is not ticker-shaped (letters, optionally a dot and a class letter) as no ticker; 20034315 is a one-row example to test that on.
@@ -125,5 +130,6 @@ Each `{DocID}.expected.json` is the exact `ParsedFiling` that `parseHousePtr` mu
   - `kind` maps `P`, `S`, `S (partial)`, `E` to purchase, sale, partial_sale, exchange;
   - `option`, for `[OP]` rows, takes the side (call or put) from the Description and the action from the type (P buy, S sell).
 - `amountRange` is the Amount column's text, whitespace collapsed. `rowIndex` counts rows in PDF order from 0.
+- A trade's `amended` is true only when its Filing Status is Amended. It is never inferred from the row ID, which Deleted rows carry too. A Deleted row (finding 3, 20021509) has no expected form yet: it waits on the controller's ruling.
 
 Every fixture was checked against its rendered pages, and field by field against a separate reading of the text layer. Descriptions are free text, so a future option row's Description can contain a period, such as `Exp. 11/16/18` in 20010719; Task 5's 2-sentence excerpt check should expect that.

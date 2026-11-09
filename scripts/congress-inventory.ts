@@ -2,11 +2,13 @@
 // filings that the Clerk posts as scanned images instead of text PDFs.
 // Run: npx tsx scripts/congress-inventory.ts [--from 2012] [--to 2026] [--sample 20] [--refresh]
 // PTRs are listed two ways and merged by DocID: the yearly ZIP index ({YEAR}FD.xml, FilingType P) and the
-// Clerk's search (one POST per filing year, rows "PTR Original" and "PTR Amendment"). The 2012-2014 ZIPs miss
-// nearly all PTRs, so the search is the only list for those years.
+// Clerk's search (one POST per filing year, rows "PTR Original" and "PTR Amendment"). The 2012 and 2013 ZIPs
+// miss nearly all PTRs, so the search is the only list for those years. The Clerk rebuilds the ZIPs and a build
+// can be truncated (2014's held no PTR for a time), so both lists are merged for every year.
 // A sample of PDFs per year checks the paper-DocID rule (isPaperDocId) against the PDFs' text.
 // Downloads are cached in .cache/congress/ (git-ignored); the current year's lists are always fetched again,
-// and --refresh fetches every year's lists again. PDFs never change, so they are always read from the cache.
+// and --refresh fetches every year's lists again (past years' cached ZIPs miss the Clerk's rebuilds otherwise).
+// PDFs never change, so they are always read from the cache.
 // The Senate columns are pending (the eFD site needs the owner to accept its agreement),
 // so this script makes no requests to efdsearch.senate.gov.
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
