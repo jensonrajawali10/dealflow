@@ -1,9 +1,9 @@
-import { readFileSync } from "node:fs";
-import { parse } from "yaml";
-import { z } from "zod";
+import { readFileSync } from 'node:fs';
+import { parse } from 'yaml';
+import { z } from 'zod';
 
-const PEOPLE_GROUPS = ["tv", "strategist", "ceo"] as const; // congress members are imported, not listed
-const FLOOR = "2012-01-01"; // the scorecard starts here
+const PEOPLE_GROUPS = ['tv', 'strategist', 'ceo'] as const; // congress members are imported, not listed
+const FLOOR = '2012-01-01'; // the scorecard starts here
 
 const required = (field: string) =>
   z.string({ error: `${field} is required` }).min(1, `${field} is required`);
@@ -23,21 +23,19 @@ const day = (field: string) =>
 const PersonSchema = z
   .object({
     slug: z
-      .string({ error: "slug is required" })
-      .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "slug must be lowercase-hyphenated"),
-    name: required("name"),
-    group: z.enum(PEOPLE_GROUPS, {
-      error: "group must be tv, strategist or ceo",
-    }),
-    role: required("role"),
-    organization: required("organization"),
+      .string({ error: 'slug is required' })
+      .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'slug must be lowercase-hyphenated'),
+    name: required('name'),
+    group: z.enum(PEOPLE_GROUPS, { error: 'group must be tv, strategist or ceo' }),
+    role: required('role'),
+    organization: required('organization'),
     aliases: z.array(z.string().min(1)).default([]),
-    active_from: day("active_from"),
-    active_to: day("active_to").optional(),
+    active_from: day('active_from'),
+    active_to: day('active_to').optional(),
   })
   .refine((p) => p.active_to === undefined || p.active_to >= p.active_from, {
-    message: "active_to must not be before active_from",
-    path: ["active_to"],
+    message: 'active_to must not be before active_from',
+    path: ['active_to'],
   });
 
 const ConfigSchema = z.object({ people: z.array(PersonSchema) });
@@ -47,12 +45,12 @@ export type PersonConfig = z.infer<typeof PersonSchema>;
 /** Lowercase, no accents, no apostrophes, hyphens as spaces: how names are compared for collisions. */
 export function normalizeName(s: string): string {
   return s
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
     .toLowerCase()
-    .replace(/['’‘`]/g, "")
-    .replace(/-/g, " ")
-    .replace(/\s+/g, " ")
+    .replace(/['’‘`]/g, '')
+    .replace(/-/g, ' ')
+    .replace(/\s+/g, ' ')
     .trim();
 }
 
@@ -60,20 +58,17 @@ export function normalizeName(s: string): string {
  * Reads and validates config/people.yaml. Throws on a duplicate slug, unknown group, bad or impossible date,
  * a date before 2012-01-01, or a name or alias shared by two different people.
  */
-export function loadPeopleConfig(path = "config/people.yaml"): PersonConfig[] {
-  const parsed = ConfigSchema.safeParse(parse(readFileSync(path, "utf8")));
+export function loadPeopleConfig(path = 'config/people.yaml'): PersonConfig[] {
+  const parsed = ConfigSchema.safeParse(parse(readFileSync(path, 'utf8')));
   if (!parsed.success) {
-    const issues = parsed.error.issues.map(
-      (i) => `${i.path.join(".")}: ${i.message}`,
-    );
-    throw new Error(`people.yaml: ${issues.join("; ")}`);
+    const issues = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`);
+    throw new Error(`people.yaml: ${issues.join('; ')}`);
   }
   const { people } = parsed.data;
   const slugs = new Set<string>();
   const owners = new Map<string, string>();
   for (const p of people) {
-    if (slugs.has(p.slug))
-      throw new Error(`people.yaml: duplicate slug "${p.slug}"`);
+    if (slugs.has(p.slug)) throw new Error(`people.yaml: duplicate slug "${p.slug}"`);
     slugs.add(p.slug);
     for (const label of new Set([p.name, ...p.aliases].map(normalizeName))) {
       const other = owners.get(label);
