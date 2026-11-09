@@ -62,6 +62,11 @@ export class Calendar {
     return this.days[this.lowerBound(d) - 1] ?? null;
   }
 
+  /** The latest trading day the calendar knows (from real prices: the latest close); null if empty. */
+  lastDay(): string | null {
+    return this.days[this.days.length - 1] ?? null;
+  }
+
   /** Trading days from `from` to `to`, inclusive of both ends. */
   between(from: string, to: string): string[] {
     return this.days.slice(this.lowerBound(from), this.upperBound(to));

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Direction } from '../../src/core/types';
-import { buildThreads, type CallInput } from '../../src/scoring/threads';
+import { buildThreads, type CallInput, type ThreadResult } from '../../src/scoring/threads';
 import { weekdayCalendar } from '../helpers/calendar';
 
 const cal = weekdayCalendar('2024-01-01', '2026-12-31');
@@ -9,6 +9,9 @@ const run = (calls: CallInput[]) => buildThreads(calls, cal, today);
 
 /** Midday in New York on the given date, so the call's New York date is that date. */
 const at = (date: string) => new Date(`${date}T16:00:00Z`);
+
+/** Positions that exit before they enter. There must never be any. */
+const exitsBeforeEntry = (r: ThreadResult) => r.positions.filter((p) => p.exitDate !== null && p.exitDate < p.entryDate);
 
 function stance(id: number, made: string, direction: Direction | null, over: Partial<CallInput> = {}): CallInput {
   return { id, personId: 1, assetId: 1, assetType: 'stock', type: 'stance', direction, madeAt: at(made), lastPriceDate: null, ...over };
@@ -68,6 +71,14 @@ describe('stance calls', () => {
       { callId: 1, side: 1, entryDate: '2025-01-13', exitDate: '2026-01-13', exitReason: 'window' }]);
     expect(r.annotations.get(2)).toEqual({ reaffirmsCallId: 1 });
     expect(r.annotations.get(3)).toEqual({ notScorable: 'hold_without_stance' });
+  });
+
+  it('a hold entering on the day the window exits finds nothing open (hold_without_stance)', () => {
+    // The buy's window exits at the 2026-01-13 close; the hold, made Monday 2026-01-12, enters at that close.
+    const r = run([stance(1, '2025-01-10', 'bullish'), stance(2, '2026-01-12', 'hold')]);
+    expect(r.positions).toEqual([
+      { callId: 1, side: 1, entryDate: '2025-01-13', exitDate: '2026-01-13', exitReason: 'window' }]);
+    expect(r.annotations.get(2)).toEqual({ notScorable: 'hold_without_stance' });
   });
 
   it('after a window ends, the next call opens a fresh position whichever its direction', () => {
@@ -238,6 +249,96 @@ describe('same-day reversals and ordering', () => {
     expect(r.positions).toEqual([
       { callId: 2, side: -1, entryDate: '2025-01-13', exitDate: '2026-01-13', exitReason: 'window' }]);
     expect(r.annotations.get(1)).toEqual({ notScorable: 'same_day_reversal' });
+  });
+
+  it('reaffirms and holds of a buy reversed the same day are same_day_reversal too', () => {
+    const r = run([
+      stance(1, '2025-01-10', 'bullish', { madeAt: new Date('2025-01-10T10:00:00-05:00') }),
+      stance(2, '2025-01-10', 'bullish', { madeAt: new Date('2025-01-10T11:00:00-05:00') }), // still a buy
+      stance(3, '2025-01-10', 'hold', { madeAt: new Date('2025-01-10T12:00:00-05:00') }),
+      stance(4, '2025-01-10', 'bearish', { madeAt: new Date('2025-01-10T14:00:00-05:00') }),
+    ]);
+    expect(r.positions).toEqual([
+      { callId: 4, side: -1, entryDate: '2025-01-13', exitDate: '2026-01-13', exitReason: 'window' }]);
+    expect(r.annotations.get(1)).toEqual({ notScorable: 'same_day_reversal' });
+    expect(r.annotations.get(2)).toEqual({ notScorable: 'same_day_reversal' });
+    expect(r.annotations.get(3)).toEqual({ notScorable: 'same_day_reversal' });
+    expect(r.annotations.has(4)).toBe(false);
+  });
+
+  it('a second purchase of a purchase sold the same day keeps its trade role and is same_day_reversal', () => {
+    const r = run([trade(1, '2025-03-03', 'bullish'), trade(2, '2025-03-03', 'bullish'), trade(3, '2025-03-03', 'bearish')]);
+    expect(r.positions).toEqual([]);
+    expect(r.annotations.get(1)).toEqual({ tradeRole: 'opens', notScorable: 'same_day_reversal' });
+    expect(r.annotations.get(2)).toEqual({ tradeRole: 'reaffirms', notScorable: 'same_day_reversal' });
+    expect(r.annotations.get(3)).toEqual({ tradeRole: 'closes', notScorable: 'closing_trade' });
+  });
+
+  it('trades thread by trade date, not filing date: a sale traded first but filed last opens the short', () => {
+    // The purchase (traded Thursday 2025-05-01) was filed before the sale (traded Monday 2025-04-21).
+    const r = run([
+      trade(1, '2025-05-01', 'bullish', { madeAt: at('2025-05-10') }),
+      trade(2, '2025-04-21', 'bearish', { madeAt: at('2025-05-15') }),
+    ]);
+    expect(r.positions).toEqual([
+      { callId: 2, side: -1, entryDate: '2025-04-21', exitDate: '2025-05-01', exitReason: 'reversal' },
+      { callId: 1, side: 1, entryDate: '2025-05-01', exitDate: '2026-05-01', exitReason: 'window' }]);
+    expect(exitsBeforeEntry(r)).toEqual([]);
+    expect(r.annotations.get(1)).toEqual({ tradeRole: 'opens' });
+    expect(r.annotations.get(2)).toEqual({ tradeRole: 'opens' });
+  });
+
+  it('a trade that enters before a stance made earlier the same day comes first in the thread', () => {
+    // Monday 2025-03-03: the buy is made at 10:00 and enters Tuesday; the sale is traded that Monday and
+    // made at 12:00 (ruling R2-4), so it enters Monday.
+    const r = run([
+      stance(1, '2025-03-03', 'bullish', { madeAt: new Date('2025-03-03T10:00:00-05:00') }),
+      trade(2, '2025-03-03', 'bearish', { madeAt: new Date('2025-03-03T12:00:00-05:00') }),
+    ]);
+    expect(r.positions).toEqual([
+      { callId: 2, side: -1, entryDate: '2025-03-03', exitDate: '2025-03-04', exitReason: 'reversal' },
+      { callId: 1, side: 1, entryDate: '2025-03-04', exitDate: '2026-03-04', exitReason: 'window' }]);
+    expect(exitsBeforeEntry(r)).toEqual([]);
+    expect(r.annotations.get(2)).toEqual({ tradeRole: 'opens' });
+    expect(r.annotations.has(1)).toBe(false);
+  });
+});
+
+describe('a calendar that ends at the latest close, as in production', () => {
+  // The production calendar is SPY's price dates, so it has no days after the latest close.
+  const latestCloseCal = weekdayCalendar('2024-01-01', today);
+  const runAt = (calls: CallInput[], c = latestCloseCal) => buildThreads(calls, c, today);
+
+  it('a 12-month window that ends after today stays open, unless the stock was delisted', () => {
+    const r = runAt([
+      stance(1, '2026-03-02', 'bullish'),
+      stance(2, '2026-03-02', 'bearish', { assetId: 2, lastPriceDate: '2026-09-30' }),
+    ]);
+    expect(r.positions).toEqual([
+      { callId: 1, side: 1, entryDate: '2026-03-03', exitDate: null, exitReason: null },
+      { callId: 2, side: -1, entryDate: '2026-03-03', exitDate: '2026-09-30', exitReason: 'delisted' }]);
+  });
+
+  it('a target whose deadline is after today stays open', () => {
+    const r = runAt([target(1, '2026-03-02', '2026-12-31', 'bullish')]);
+    expect(r.positions).toEqual([
+      { callId: 1, side: 1, entryDate: '2026-03-03', exitDate: null, exitReason: null }]);
+  });
+
+  it('a window ending today stays open until the calendar has that close', () => {
+    const call = stance(1, '2025-11-05', 'bearish'); // enters 2025-11-06; the anniversary 2026-11-06 is today
+    const beforeTodaysClose = runAt([call], weekdayCalendar('2024-01-01', '2026-11-05'));
+    expect(beforeTodaysClose.positions).toEqual([
+      { callId: 1, side: -1, entryDate: '2025-11-06', exitDate: null, exitReason: null }]);
+    expect(runAt([call]).positions).toEqual([
+      { callId: 1, side: -1, entryDate: '2025-11-06', exitDate: '2026-11-06', exitReason: 'window' }]);
+  });
+
+  it('a window that ended last week closes on the last trading day on or before its anniversary', () => {
+    // Enters Friday 2025-10-31; the anniversary 2026-10-31 is a Saturday, so it exits Friday 2026-10-30.
+    const r = runAt([stance(1, '2025-10-30', 'bullish')]);
+    expect(r.positions).toEqual([
+      { callId: 1, side: 1, entryDate: '2025-10-31', exitDate: '2026-10-30', exitReason: 'window' }]);
   });
 });
 
