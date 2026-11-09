@@ -1,0 +1,511 @@
+# DRAFT, awaiting the owner's approval (Plan 3, Task 1, step 4). No live collection runs until it is approved.
+# Built from public sources; check each role and active date before approving.
+#
+# active_from / active_to bound when a person's calls count: the start and end of the role, clipped to
+# 2012-01-01 at the earliest. Omit active_to for someone still in the role. Where a role changed hands
+# since 2012, the predecessor has their own entry. role / organization are as held during the active
+# period (the most recent if several). aliases are name variants used in print.
+people:
+  - slug: david-kostin
+    name: David Kostin
+    group: strategist
+    role: Chief US Equity Strategist
+    organization: Goldman Sachs
+    aliases: [David J. Kostin, Dave Kostin]
+    active_from: 2012-01-01
+    active_to: 2025-12-31
+  - slug: ben-snider
+    name: Ben Snider
+    group: strategist
+    role: Chief US Equity Strategist
+    organization: Goldman Sachs
+    aliases: [Benjamin Snider]
+    active_from: 2026-01-01
+  - slug: adam-parker
+    name: Adam Parker
+    group: strategist
+    role: Chief US Equity Strategist
+    organization: Morgan Stanley
+    aliases: []
+    active_from: 2012-01-01
+    active_to: 2017-02-14
+  - slug: mike-wilson
+    name: Mike Wilson
+    group: strategist
+    role: Chief US Equity Strategist and Chief Investment Officer
+    organization: Morgan Stanley
+    aliases: [Michael Wilson, Michael J. Wilson]
+    active_from: 2017-02-15
+  - slug: dubravko-lakos-bujas
+    name: Dubravko Lakos-Bujas
+    group: strategist
+    role: Chief US Equity Strategist
+    organization: JPMorgan
+    aliases: [Dubravko Lakos Bujas, Lakos-Bujas]
+    active_from: 2014-03-14
+  - slug: tom-lee
+    name: Tom Lee
+    group: strategist
+    role: Co-founder and Head of Research (JPMorgan Chief US Equity Strategist until March 2014)
+    organization: Fundstrat Global Advisors
+    aliases: [Thomas Lee, Thomas J. Lee]
+    active_from: 2012-01-01
+  - slug: tobias-levkovich
+    name: Tobias Levkovich
+    group: strategist
+    role: Chief US Equity Strategist
+    organization: Citigroup
+    aliases: [Toby Levkovich]
+    active_from: 2012-01-01
+    active_to: 2021-10-01
+  - slug: scott-chronert
+    name: Scott Chronert
+    group: strategist
+    role: Head of US Equity Strategy
+    organization: Citigroup
+    aliases: []
+    active_from: 2021-10-01
+  - slug: barry-knapp
+    name: Barry Knapp
+    group: strategist
+    role: Head of US Equity Portfolio Strategy
+    organization: Barclays
+    aliases: []
+    active_from: 2012-01-01
+    active_to: 2014-04-01
+  - slug: maneesh-deshpande
+    name: Maneesh Deshpande
+    group: strategist
+    role: Head of US Equity Strategy
+    organization: Barclays
+    aliases: []
+    active_from: 2014-04-02
+    active_to: 2022-09-01
+  - slug: venu-krishna
+    name: Venu Krishna
+    group: strategist
+    role: Head of US Equity Strategy
+    organization: Barclays
+    aliases: []
+    active_from: 2022-09-01
+  - slug: savita-subramanian
+    name: Savita Subramanian
+    group: strategist
+    role: Head of US Equity and Quantitative Strategy
+    organization: Bank of America
+    aliases: []
+    active_from: 2012-01-01
+  - slug: lori-calvasina
+    name: Lori Calvasina
+    group: strategist
+    role: Head of US Equity Strategy
+    organization: RBC Capital Markets
+    aliases: []
+    active_from: 2017-01-01
+  - slug: brian-belski
+    name: Brian Belski
+    group: strategist
+    role: Chief Investment Strategist
+    organization: BMO Capital Markets
+    aliases: [Brian S. Belski]
+    active_from: 2013-01-01
+  - slug: john-stoltzfus
+    name: John Stoltzfus
+    group: strategist
+    role: Chief Investment Strategist
+    organization: Oppenheimer
+    aliases: [John C. Stoltzfus]
+    active_from: 2012-01-01
+  - slug: binky-chadha
+    name: Binky Chadha
+    group: strategist
+    role: Chief Strategist
+    organization: Deutsche Bank
+    aliases: [Bhupinder Chadha]
+    active_from: 2012-01-01
+  - slug: jason-trennert
+    name: Jason Trennert
+    group: strategist
+    role: Chairman and Chief Investment Strategist
+    organization: Strategas Securities
+    aliases: []
+    active_from: 2012-01-01
+  - slug: jim-cramer
+    name: Jim Cramer
+    group: tv
+    role: Host of Mad Money
+    organization: CNBC
+    aliases: [James Cramer, James J. Cramer]
+    active_from: 2012-01-01
+  - slug: josh-brown
+    name: Josh Brown
+    group: tv
+    role: CEO and CNBC contributor
+    organization: Ritholtz Wealth Management
+    aliases: [Joshua Brown]
+    active_from: 2012-01-01
+  - slug: stephanie-link
+    name: Stephanie Link
+    group: tv
+    role: Chief Investment Strategist and CNBC contributor
+    organization: Hightower Advisors
+    aliases: []
+    active_from: 2012-01-01
+  - slug: dan-nathan
+    name: Dan Nathan
+    group: tv
+    role: Founder and Fast Money contributor
+    organization: RiskReversal Advisors
+    aliases: [Daniel Nathan]
+    active_from: 2012-01-01
+  - slug: tim-seymour
+    name: Tim Seymour
+    group: tv
+    role: Chief Investment Officer and Fast Money contributor
+    organization: Seymour Asset Management
+    aliases: [Timothy Seymour]
+    active_from: 2012-01-01
+  - slug: karen-finerman
+    name: Karen Finerman
+    group: tv
+    role: Co-founder and Fast Money contributor
+    organization: Metropolitan Capital Advisors
+    aliases: []
+    active_from: 2012-01-01
+  - slug: guy-adami
+    name: Guy Adami
+    group: tv
+    role: Fast Money contributor
+    organization: CNBC
+    aliases: []
+    active_from: 2012-01-01
+  - slug: brian-kelly
+    name: Brian Kelly
+    group: tv
+    role: Founder and Fast Money contributor
+    organization: Brian Kelly Capital
+    aliases: []
+    active_from: 2012-01-01
+  - slug: pete-najarian
+    name: Pete Najarian
+    group: tv
+    role: Co-founder and Fast Money contributor
+    organization: optionMONSTER
+    aliases: [Peter Najarian]
+    active_from: 2012-01-01
+  - slug: joe-terranova
+    name: Joe Terranova
+    group: tv
+    role: Chief Market Strategist and Fast Money contributor
+    organization: Virtus Investment Partners
+    aliases: [Joseph Terranova]
+    active_from: 2012-01-01
+  - slug: steve-grasso
+    name: Steve Grasso
+    group: tv
+    role: Director of Institutional Sales and CNBC contributor
+    organization: "Stuart Frankel & Co."
+    aliases: [Stephen Grasso]
+    active_from: 2012-01-01
+  - slug: mike-santoli
+    name: Mike Santoli
+    group: tv
+    role: Senior Markets Commentator
+    organization: CNBC
+    aliases: [Michael Santoli]
+    active_from: 2012-01-01
+  - slug: jeffrey-gundlach
+    name: Jeffrey Gundlach
+    group: tv
+    role: Founder and CEO
+    organization: DoubleLine Capital
+    aliases: [Jeff Gundlach]
+    active_from: 2012-01-01
+  - slug: jeremy-siegel
+    name: Jeremy Siegel
+    group: tv
+    role: Professor and Senior Economist
+    organization: Wharton School and WisdomTree
+    aliases: [Jeremy J. Siegel]
+    active_from: 2012-01-01
+  - slug: mohamed-el-erian
+    name: Mohamed El-Erian
+    group: tv
+    role: Chief Economic Adviser
+    organization: Allianz
+    aliases: [Mohamed A. El-Erian, Mohammed El-Erian]
+    active_from: 2012-01-01
+  - slug: ed-yardeni
+    name: Ed Yardeni
+    group: tv
+    role: President and Chief Investment Strategist
+    organization: Yardeni Research
+    aliases: [Edward Yardeni]
+    active_from: 2012-01-01
+  - slug: liz-ann-sonders
+    name: Liz Ann Sonders
+    group: tv
+    role: Chief Investment Strategist
+    organization: Charles Schwab
+    aliases: []
+    active_from: 2012-01-01
+  - slug: art-cashin
+    name: Art Cashin
+    group: tv
+    role: Director of Floor Operations and CNBC contributor
+    organization: UBS
+    aliases: [Arthur Cashin]
+    active_from: 2012-01-01
+  - slug: kevin-oleary
+    name: "Kevin O'Leary"
+    group: tv
+    role: Chairman
+    organization: "O'Leary Ventures"
+    aliases: [Kevin O Leary]
+    active_from: 2012-01-01
+  - slug: cathie-wood
+    name: Cathie Wood
+    group: tv
+    role: Founder, CEO and Chief Investment Officer
+    organization: ARK Invest
+    aliases: [Catherine Wood, Cathy Wood]
+    active_from: 2014-10-31
+  - slug: dan-ives
+    name: Dan Ives
+    group: tv
+    role: Managing Director, Equity Research
+    organization: Wedbush Securities
+    aliases: [Daniel Ives]
+    active_from: 2012-01-01
+  - slug: peter-schiff
+    name: Peter Schiff
+    group: tv
+    role: CEO and Chief Global Strategist
+    organization: Euro Pacific Capital
+    aliases: [Peter D. Schiff]
+    active_from: 2012-01-01
+  - slug: elon-musk
+    name: Elon Musk
+    group: ceo
+    role: CEO
+    organization: Tesla
+    aliases: [Elon Reeve Musk]
+    active_from: 2012-01-01
+  - slug: tim-cook
+    name: Tim Cook
+    group: ceo
+    role: CEO
+    organization: Apple
+    aliases: [Timothy Cook, Timothy D. Cook]
+    active_from: 2012-01-01
+  - slug: jamie-dimon
+    name: Jamie Dimon
+    group: ceo
+    role: Chairman and CEO
+    organization: JPMorgan Chase
+    aliases: [James Dimon]
+    active_from: 2012-01-01
+  - slug: warren-buffett
+    name: Warren Buffett
+    group: ceo
+    role: Chairman and CEO
+    organization: Berkshire Hathaway
+    aliases: [Warren E. Buffett]
+    active_from: 2012-01-01
+    active_to: 2025-12-31
+  - slug: greg-abel
+    name: Greg Abel
+    group: ceo
+    role: CEO
+    organization: Berkshire Hathaway
+    aliases: [Gregory Abel, Gregory E. Abel]
+    active_from: 2026-01-01
+  - slug: jensen-huang
+    name: Jensen Huang
+    group: ceo
+    role: Founder and CEO
+    organization: Nvidia
+    aliases: [Jen-Hsun Huang]
+    active_from: 2012-01-01
+  - slug: mark-zuckerberg
+    name: Mark Zuckerberg
+    group: ceo
+    role: Chairman and CEO
+    organization: Meta Platforms (Facebook)
+    aliases: [Mark Elliot Zuckerberg]
+    active_from: 2012-01-01
+  - slug: steve-ballmer
+    name: Steve Ballmer
+    group: ceo
+    role: CEO
+    organization: Microsoft
+    aliases: [Steven Ballmer]
+    active_from: 2012-01-01
+    active_to: 2014-02-03
+  - slug: satya-nadella
+    name: Satya Nadella
+    group: ceo
+    role: CEO
+    organization: Microsoft
+    aliases: []
+    active_from: 2014-02-04
+  - slug: sundar-pichai
+    name: Sundar Pichai
+    group: ceo
+    role: CEO
+    organization: Alphabet (Google)
+    aliases: []
+    active_from: 2015-08-10
+  - slug: jeff-bezos
+    name: Jeff Bezos
+    group: ceo
+    role: Founder and CEO
+    organization: Amazon
+    aliases: [Jeffrey Bezos, Jeffrey P. Bezos]
+    active_from: 2012-01-01
+    active_to: 2021-07-04
+  - slug: andy-jassy
+    name: Andy Jassy
+    group: ceo
+    role: CEO
+    organization: Amazon
+    aliases: [Andrew Jassy]
+    active_from: 2021-07-05
+  - slug: brian-moynihan
+    name: Brian Moynihan
+    group: ceo
+    role: Chairman and CEO
+    organization: Bank of America
+    aliases: [Brian T. Moynihan]
+    active_from: 2012-01-01
+  - slug: larry-fink
+    name: Larry Fink
+    group: ceo
+    role: Chairman and CEO
+    organization: BlackRock
+    aliases: [Laurence Fink, Laurence D. Fink]
+    active_from: 2012-01-01
+  - slug: lloyd-blankfein
+    name: Lloyd Blankfein
+    group: ceo
+    role: Chairman and CEO
+    organization: Goldman Sachs
+    aliases: [Lloyd C. Blankfein]
+    active_from: 2012-01-01
+    active_to: 2018-09-30
+  - slug: david-solomon
+    name: David Solomon
+    group: ceo
+    role: CEO
+    organization: Goldman Sachs
+    aliases: [David M. Solomon]
+    active_from: 2018-10-01
+  - slug: mike-corbat
+    name: Mike Corbat
+    group: ceo
+    role: CEO
+    organization: Citigroup
+    aliases: [Michael Corbat]
+    active_from: 2012-10-16
+    active_to: 2021-02-28
+  - slug: jane-fraser
+    name: Jane Fraser
+    group: ceo
+    role: CEO
+    organization: Citigroup
+    aliases: []
+    active_from: 2021-03-01
+  - slug: james-gorman
+    name: James Gorman
+    group: ceo
+    role: Chairman and CEO
+    organization: Morgan Stanley
+    aliases: [Jim Gorman]
+    active_from: 2012-01-01
+    active_to: 2023-12-31
+  - slug: ted-pick
+    name: Ted Pick
+    group: ceo
+    role: CEO
+    organization: Morgan Stanley
+    aliases: [Edward Pick]
+    active_from: 2024-01-01
+  - slug: doug-mcmillon
+    name: Doug McMillon
+    group: ceo
+    role: President and CEO
+    organization: Walmart
+    aliases: [Douglas McMillon, C. Douglas McMillon]
+    active_from: 2014-02-01
+    active_to: 2026-01-31
+  - slug: john-furner
+    name: John Furner
+    group: ceo
+    role: President and CEO
+    organization: Walmart
+    aliases: []
+    active_from: 2026-02-01
+  - slug: mary-barra
+    name: Mary Barra
+    group: ceo
+    role: Chair and CEO
+    organization: General Motors
+    aliases: [Mary T. Barra]
+    active_from: 2014-01-15
+  - slug: marc-benioff
+    name: Marc Benioff
+    group: ceo
+    role: Chair and CEO
+    organization: Salesforce
+    aliases: [Marc R. Benioff]
+    active_from: 2012-01-01
+  - slug: lisa-su
+    name: Lisa Su
+    group: ceo
+    role: Chair and CEO
+    organization: AMD
+    aliases: [Lisa T. Su]
+    active_from: 2014-10-08
+  - slug: bob-iger
+    name: Bob Iger
+    group: ceo
+    role: CEO
+    organization: Walt Disney
+    aliases: [Robert Iger, Robert A. Iger]
+    active_from: 2012-01-01
+  - slug: darren-woods
+    name: Darren Woods
+    group: ceo
+    role: Chairman and CEO
+    organization: Exxon Mobil
+    aliases: [Darren W. Woods]
+    active_from: 2017-01-01
+  - slug: reed-hastings
+    name: Reed Hastings
+    group: ceo
+    role: Co-founder and CEO
+    organization: Netflix
+    aliases: [Wilmot Reed Hastings]
+    active_from: 2012-01-01
+    active_to: 2023-01-19
+  - slug: ted-sarandos
+    name: Ted Sarandos
+    group: ceo
+    role: Co-CEO
+    organization: Netflix
+    aliases: [Theodore Sarandos]
+    active_from: 2020-07-16
+  - slug: brian-niccol
+    name: Brian Niccol
+    group: ceo
+    role: Chairman and CEO
+    organization: Starbucks (Chipotle until 2024)
+    aliases: []
+    active_from: 2018-03-05
+  - slug: brian-armstrong
+    name: Brian Armstrong
+    group: ceo
+    role: Co-founder and CEO
+    organization: Coinbase
+    aliases: []
+    active_from: 2021-04-14
