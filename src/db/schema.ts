@@ -1,0 +1,252 @@
+import {
+  boolean,
+  date,
+  doublePrecision,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  serial,
+  text,
+  timestamp,
+  uniqueIndex,
+} from 'drizzle-orm/pg-core';
+import type {
+  AssetType,
+  CallStatus,
+  CallType,
+  Confidence,
+  Direction,
+  FlagStatus,
+  Group,
+  NotScorableReason,
+  TradeRole,
+  Verdict,
+} from '../core/types';
+
+const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
+const day = (name: string) => date(name, { mode: 'string' });
+
+export const person = pgTable('person', {
+  id: serial('id').primaryKey(),
+  slug: text('slug').notNull().unique(),
+  name: text('name').notNull(),
+  group: text('group').$type<Group>().notNull(),
+  role: text('role'),
+  organization: text('organization'),
+});
+
+export const asset = pgTable('asset', {
+  id: serial('id').primaryKey(),
+  ticker: text('ticker'), // current ticker
+  name: text('name').notNull(),
+  type: text('type').$type<AssetType>().notNull(),
+  levelSymbol: text('level_symbol'), // symbol for raw levels (target scoring)
+  returnSymbol: text('return_symbol'), // symbol for the total-return series
+  returnProxyAssetId: integer('return_proxy_asset_id'),
+  delistedOn: day('delisted_on'),
+});
+
+export const assetTicker = pgTable('asset_ticker', {
+  id: serial('id').primaryKey(),
+  assetId: integer('asset_id')
+    .notNull()
+    .references(() => asset.id),
+  ticker: text('ticker').notNull(),
+  validFrom: day('valid_from'),
+  validTo: day('valid_to'),
+});
+
+export const prices = pgTable(
+  'prices',
+  {
+    id: serial('id').primaryKey(),
+    assetId: integer('asset_id')
+      .notNull()
+      .references(() => asset.id),
+    date: day('date').notNull(),
+    close: doublePrecision('close').notNull(),
+    adjClose: doublePrecision('adj_close').notNull(),
+  },
+  (t) => [uniqueIndex('prices_asset_date_uq').on(t.assetId, t.date)],
+);
+
+export const priceGapLog = pgTable('price_gap_log', {
+  id: serial('id').primaryKey(),
+  assetId: integer('asset_id')
+    .notNull()
+    .references(() => asset.id),
+  date: day('date').notNull(),
+  usedDate: day('used_date').notNull(),
+});
+
+export const source = pgTable('source', {
+  id: serial('id').primaryKey(),
+  url: text('url').notNull(),
+  archivedUrl: text('archived_url'),
+  outlet: text('outlet'),
+  publishedAt: ts('published_at'),
+  excerpt: text('excerpt'), // exact quote, max 2 sentences
+  linkOk: boolean('link_ok').notNull().default(true),
+  checkedAt: ts('checked_at'),
+});
+
+export const thread = pgTable('thread', {
+  id: serial('id').primaryKey(),
+  personId: integer('person_id')
+    .notNull()
+    .references(() => person.id),
+  assetId: integer('asset_id').references(() => asset.id), // null for CEO claim threads
+  topic: text('topic'), // claim topic for CEO threads
+});
+
+export const call = pgTable(
+  'call',
+  {
+    id: serial('id').primaryKey(),
+    externalId: text('external_id').unique(),
+    personId: integer('person_id')
+      .notNull()
+      .references(() => person.id),
+    assetId: integer('asset_id').references(() => asset.id),
+    madeAt: ts('made_at').notNull(),
+    type: text('type').$type<CallType>().notNull(),
+    direction: text('direction').$type<Direction>(),
+    targetValue: doublePrecision('target_value'),
+    deadline: day('deadline'),
+    claimText: text('claim_text'),
+    resolutionTest: text('resolution_test'),
+    resolution: boolean('resolution'), // claims: true / false / null (unresolved)
+    deadlineMoved: boolean('deadline_moved').notNull().default(false),
+    sourceId: integer('source_id').references(() => source.id),
+    threadId: integer('thread_id').references(() => thread.id),
+    previousCallId: integer('previous_call_id'),
+    status: text('status').$type<CallStatus>().notNull().default('open'),
+    notScorableReason: text('not_scorable_reason').$type<NotScorableReason>(),
+    tradeDate: day('trade_date'),
+    tradeRole: text('trade_role').$type<TradeRole>(), // opens | closes | reaffirms
+    reaffirmsCallId: integer('reaffirms_call_id'),
+  },
+  (t) => [index('call_person_idx').on(t.personId), index('call_thread_idx').on(t.threadId)],
+);
+
+export const outcome = pgTable('outcome', {
+  id: serial('id').primaryKey(),
+  callId: integer('call_id')
+    .notNull()
+    .unique()
+    .references(() => call.id),
+  rule: integer('rule'),
+  verdict: text('verdict').$type<Verdict>().notNull(),
+  notScorableReason: text('not_scorable_reason').$type<NotScorableReason>(),
+  entryDate: day('entry_date'),
+  entryPrice: doublePrecision('entry_price'),
+  exitDate: day('exit_date'),
+  exitPrice: doublePrecision('exit_price'),
+  assetReturn: doublePrecision('asset_return'),
+  benchmarkReturn: doublePrecision('benchmark_return'),
+  excessReturn: doublePrecision('excess_return'),
+  missPct: doublePrecision('miss_pct'),
+  ret1m: doublePrecision('ret_1m'),
+  ret3m: doublePrecision('ret_3m'),
+  benchmark1m: doublePrecision('benchmark_1m'),
+  benchmark3m: doublePrecision('benchmark_3m'),
+});
+
+export const job = pgTable('job', {
+  id: serial('id').primaryKey(),
+  feed: text('feed').notNull(),
+  year: integer('year'),
+  status: text('status').notNull().default('pending'),
+  costSoFar: doublePrecision('cost_so_far').notNull().default(0),
+  costCap: doublePrecision('cost_cap'),
+  errorRate: doublePrecision('error_rate'),
+});
+
+export const draft = pgTable('draft', {
+  id: serial('id').primaryKey(),
+  jobId: integer('job_id').references(() => job.id),
+  personId: integer('person_id').references(() => person.id),
+  assetId: integer('asset_id').references(() => asset.id),
+  madeAt: ts('made_at'),
+  type: text('type').$type<CallType>(),
+  direction: text('direction').$type<Direction>(),
+  targetValue: doublePrecision('target_value'),
+  deadline: day('deadline'),
+  claimText: text('claim_text'),
+  resolutionTest: text('resolution_test'),
+  sourceId: integer('source_id').references(() => source.id),
+  previousCallId: integer('previous_call_id'),
+  confidence: text('confidence').$type<Confidence>(),
+  agentNotes: text('agent_notes'),
+});
+
+export const reviewLog = pgTable('review_log', {
+  id: serial('id').primaryKey(),
+  draftId: integer('draft_id')
+    .notNull()
+    .references(() => draft.id),
+  reviewer: text('reviewer').notNull(),
+  decision: text('decision').notNull(),
+  changedFields: jsonb('changed_fields'),
+  at: ts('at').notNull().defaultNow(),
+});
+
+export const flag = pgTable('flag', {
+  id: serial('id').primaryKey(),
+  callId: integer('call_id')
+    .notNull()
+    .references(() => call.id),
+  email: text('email'),
+  reason: text('reason').notNull(),
+  status: text('status').$type<FlagStatus>().notNull().default('open'),
+});
+
+export const changeLog = pgTable('change_log', {
+  id: serial('id').primaryKey(),
+  callId: integer('call_id')
+    .notNull()
+    .references(() => call.id),
+  changedAt: ts('changed_at').notNull().defaultNow(),
+  field: text('field').notNull(),
+  oldValue: text('old_value'),
+  newValue: text('new_value'),
+  reason: text('reason').notNull(),
+});
+
+export const portfolioDaily = pgTable(
+  'portfolio_daily',
+  {
+    id: serial('id').primaryKey(),
+    personId: integer('person_id')
+      .notNull()
+      .references(() => person.id),
+    date: day('date').notNull(),
+    value: doublePrecision('value').notNull(),
+    benchmarkValue: doublePrecision('benchmark_value').notNull(),
+    inverseValue: doublePrecision('inverse_value').notNull(),
+  },
+  (t) => [uniqueIndex('portfolio_daily_person_date_uq').on(t.personId, t.date)],
+);
+
+export const personStats = pgTable('person_stats', {
+  personId: integer('person_id')
+    .primaryKey()
+    .references(() => person.id),
+  group: text('group').$type<Group>().notNull(),
+  cagr: doublePrecision('cagr'),
+  benchmarkCagr: doublePrecision('benchmark_cagr'),
+  gap: doublePrecision('gap'),
+  inverseGap: doublePrecision('inverse_gap'),
+  hitRate: doublePrecision('hit_rate'),
+  closedScored: integer('closed_scored').notNull().default(0),
+  scorableCalls: integer('scorable_calls').notNull().default(0),
+  allCalls: integer('all_calls').notNull().default(0),
+  scorableShare: doublePrecision('scorable_share'),
+  avgMissPct: doublePrecision('avg_miss_pct'),
+  deadlinesMoved: integer('deadlines_moved').notNull().default(0),
+  resolvedClaims: integer('resolved_claims').notNull().default(0),
+  claimWilson: doublePrecision('claim_wilson'),
+  spanDays: integer('span_days'),
+  eligible: boolean('eligible').notNull().default(false),
+});
