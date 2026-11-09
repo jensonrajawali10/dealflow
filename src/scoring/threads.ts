@@ -18,6 +18,8 @@ export type CallInput = {
   notScorableReason?: NotScorableReason;
   /** The asset's last price date if it stopped trading (delisted); null while it still trades. */
   lastPriceDate: string | null;
+  /** Rule 1 on an index, commodity, crypto asset or rate: the asset whose adj_close gives returns. */
+  returnProxyAssetId?: number | null;
 };
 
 export type ExitReason = 'reversal' | 'window' | 'deadline' | 'delisted' | 'closing_trade';

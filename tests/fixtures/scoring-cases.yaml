@@ -1,0 +1,882 @@
+# Scoring fixture: hand-worked calls with known answers (spec section 4, plan 1 task 5).
+# tests/scoring/fixture.test.ts runs buildThreads + scoreCall on every case and compares each call's
+# outcome with `expected` to 6 decimal places.
+#
+# How to read a case
+# - Trading days: Monday to Friday from calendar.from to calendar.to, minus calendar.holidays.
+#   Today is `today`; a window or deadline that ends after it leaves the call open.
+# - Prices are made-up round numbers, so every answer can be re-derived by hand. They are written
+#   { date: price } (close and adjusted close are equal) or { date: [close, adjusted close] }.
+#   A date with no listed price uses the nearest earlier listed price (the price store's rule).
+# - Asset 1 is SPY, the S&P 500 benchmark, in every case.
+# - made_at is an instant: -05:00 is New York winter time, -04:00 summer time. Its New York date
+#   decides the entry: the first trading day after that date. Congress trades give trade_date
+#   only: they are made at 12:00 New York time on that date (ruling R2-4) and enter at its close.
+# - expected lists every call's outcome; a field left out is null. Returns are fractions (0.08 = 8%).
+#   Window returns run from entry to exit (to the latest close while open); ret_1m and ret_3m run from
+#   entry to one and three calendar months later, once that date has passed.
+# - checked_by: initials of the person who re-derived the case by hand.
+
+today: 2026-11-06
+spy: 1
+calendar:
+  from: 2024-01-01
+  to: 2026-12-31
+  holidays: [2024-12-25, 2025-01-01, 2025-07-04, 2025-11-27, 2025-12-25, 2026-01-01]
+
+cases:
+  # ---------------------------------------------------------------- rule 1: stocks and ETFs
+  - name: 'rule 1: a buy that beats the S&P 500 is right'
+    note: Friday call, Monday entry. Stock 108/100 - 1 = +8% beats SPY 510/500 - 1 = +2% by 6 points.
+    checked_by: ''
+    assets:
+      1: { type: etf, prices: { 2025-01-13: 500, 2025-02-13: 505, 2025-04-11: 490, 2026-01-13: 510 } }
+      2: { type: stock, prices: { 2025-01-13: 100, 2025-02-13: 104, 2025-04-11: 95, 2026-01-13: 108 } }
+    calls:
+      - { id: 1, asset: 2, type: stance, direction: bullish, made_at: 2025-01-10T12:00:00-05:00 }
+    expected:
+      - { call: 1, rule: 1, verdict: right,
+          entry_date: 2025-01-13, entry_price: 100, exit_date: 2026-01-13, exit_price: 108,
+          asset_return: 0.08, benchmark_return: 0.02, excess_return: 0.06,
+          ret_1m: 0.04, ret_3m: -0.05, benchmark_1m: 0.01, benchmark_3m: -0.02 }
+
+  - name: 'rule 1: a sell while the stock outruns the S&P 500 is wrong'
+    note: Stock +40% (140/100), SPY +10% (550/500). The sell needed the stock to trail SPY.
+    checked_by: ''
+    assets:
+      1: { type: etf, prices: { 2025-01-13: 500, 2025-02-13: 510, 2025-04-11: 520, 2026-01-13: 550 } }
+      2: { type: stock, prices: { 2025-01-13: 100, 2025-02-13: 110, 2025-04-11: 120, 2026-01-13: 140 } }
+    calls:
+      - { id: 1, asset: 2, type: stance, direction: bearish, made_at: 2025-01-10T12:00:00-05:00 }
+    expected:
+      - { call: 1, rule: 1, verdict: wrong,
+          entry_date: 2025-01-13, entry_price: 100, exit_date: 2026-01-13, exit_price: 140,
+          asset_return: 0.4, benchmark_return: 0.1, excess_return: 0.3,
+          ret_1m: 0.1, ret_3m: 0.2, benchmark_1m: 0.02, benchmark_3m: 0.04 }
+
+  - name: 'rule 1: a stock that rose but trailed the S&P 500 makes the buy wrong and the sell right'
+    note: >-
+      Stock +5%, SPY +10%, so the stock trailed by 5 points. Two people with opposite calls on the
+      same day keep separate threads (in one thread this would be a same-day reversal).
+    checked_by: ''
+    assets:
+      1: { type: etf, prices: { 2025-01-13: 500, 2025-02-13: 505, 2025-04-11: 515, 2026-01-13: 550 } }
+      2: { type: stock, prices: { 2025-01-13: 100, 2025-02-13: 101, 2025-04-11: 102, 2026-01-13: 105 } }
+    calls:
+      - { id: 1, person: 1, asset: 2, type: stance, direction: bullish, made_at: 2025-01-10T12:00:00-05:00 }
+      - { id: 2, person: 2, asset: 2, type: stance, direction: bearish, made_at: 2025-01-10T12:00:00-05:00 }
+    expected:
+      - { call: 1, rule: 1, verdict: wrong,
+          entry_date: 2025-01-13, entry_price: 100, exit_date: 2026-01-13, exit_price: 105,
+          asset_return: 0.05, benchmark_return: 0.1, excess_return: -0.05,
+          ret_1m: 0.01, ret_3m: 0.02, benchmark_1m: 0.01, benchmark_3m: 0.03 }
+      - { call: 2, rule: 1, verdict: right,
+          entry_date: 2025-01-13, entry_price: 100, exit_date: 2026-01-13, exit_price: 105,
+          asset_return: 0.05, benchmark_return: 0.1, excess_return: -0.05,
+          ret_1m: 0.01, ret_3m: 0.02, benchmark_1m: 0.01, benchmark_3m: 0.03 }
+
+  - name: 'rule 1: matching the S&P 500 exactly is a tie, and a tie is wrong'
+    note: Stock 102/100 and SPY 510/500 are both +2%, so the excess return is exactly 0.
+    checked_by: ''
+    assets:
+      1: { type: etf, prices: { 2025-01-13: 500, 2025-02-13: 505, 2025-04-11: 490, 2026-01-13: 510 } }
+      2: { type: stock, prices: { 2025-01-13: 100, 2025-02-13: 101, 2025-04-11: 98, 2026-01-13: 102 } }
+    calls:
+      - { id: 1, asset: 2, type: stance, direction: bullish, made_at: 2025-01-10T12:00:00-05:00 }
+    expected:
+      - { call: 1, rule: 1, verdict: wrong,
+          entry_date: 2025-01-13, entry_price: 100, exit_date: 2026-01-13, exit_price: 102,
+          asset_return: 0.02, benchmark_return: 0.02, excess_return: 0,
+          ret_1m: 0.01, ret_3m: -0.02, benchmark_1m: 0.01, benchmark_3m: -0.02 }
+
+  - name: 'rule 1: an ETF is judged against the S&P 500 like a stock'
+    note: QQQ 460/400 - 1 = +15% against SPY +2%.
+    checked_by: ''
+    assets:
+      1: { type: etf, prices: { 2025-01-13: 500, 2025-02-13: 505, 2025-04-11: 490, 2026-01-13: 510 } }
+      3: { name: QQQ, type: etf, prices: { 2025-01-13: 400, 2025-02-13: 412, 2025-04-11: 380, 2026-01-13: 460 } }
+    calls:
+      - { id: 1, asset: 3, type: stance, direction: bullish, made_at: 2025-01-10T12:00:00-05:00 }
+    expected:
+      - { call: 1, rule: 1, verdict: right,
+          entry_date: 2025-01-13, entry_price: 400, exit_date: 2026-01-13, exit_price: 460,
+          asset_return: 0.15, benchmark_return: 0.02, excess_return: 0.13,
+          ret_1m: 0.03, ret_3m: -0.05, benchmark_1m: 0.01, benchmark_3m: -0.02 }
+
+  - name: 'rule 1: an open buy shows its return so far, measured to today'
+    note: >-
+      The 12-month window runs to 2027-03-03, after today, so the call is open with no exit.
+      Returns run to today's close: stock 60/50 - 1 = +20%, SPY 630/600 - 1 = +5%.
+    checked_by: ''
+    assets:
+      1: { type: etf, prices: { 2026-03-03: 600, 2026-04-03: 606, 2026-06-03: 612, 2026-11-06: 630 } }
+      2: { type: stock, prices: { 2026-03-03: 50, 2026-04-03: 52, 2026-06-03: 55, 2026-11-06: 60 } }
+    calls:
+      - { id: 1, asset: 2, type: stance, direction: bullish, made_at: 2026-03-02T12:00:00-05:00 }
+    expected:
+      - { call: 1, rule: 1, verdict: open,
+          entry_date: 2026-03-03, entry_price: 50,
+          asset_return: 0.2, benchmark_return: 0.05, excess_return: 0.15,
+          ret_1m: 0.04, ret_3m: 0.1, benchmark_1m: 0.01, benchmark_3m: 0.02 }
+
+  - name: 'rule 1: an open sell made two months ago has no 3-month context yet'
+    note: >-
+      Entry 2026-09-15. One month later (2026-10-15) has passed; three months later (2026-12-15)
+      has not, so ret_3m and benchmark_3m stay null.
+    checked_by: ''
+    assets:
+      1: { type: etf, prices: { 2026-09-15: 640, 2026-10-15: 656, 2026-11-06: 672 } }
+      2: { type: stock, prices: { 2026-09-15: 80, 2026-10-15: 76, 2026-11-06: 72 } }
+    calls:
+      - { id: 1, asset: 2, type: stance, direction: bearish, made_at: 2026-09-14T12:00:00-04:00 }
+    expected:
+      - { call: 1, rule: 1, verdict: open,
+          entry_date: 2026-09-15, entry_price: 80,
+          asset_return: -0.1, benchmark_return: 0.05, excess_return: -0.15,
+          ret_1m: -0.05, benchmark_1m: 0.025 }
+
+  # ---------------------------------------------------------------- rule 1: other assets
+  - name: 'rule 1: bitcoin is judged on its own return, not against the S&P 500'
+    note: Bitcoin 95000/100000 - 1 = -5%. The buy is wrong and the sell is right; no benchmark.
+    checked_by: ''
+    assets:
+      4: { name: Bitcoin, type: crypto, prices: { 2025-01-13: 100000, 2025-02-13: 96000, 2025-04-11: 84000, 2026-01-13: 95000 } }
+    calls:
+      - { id: 1, person: 1, asset: 4, type: stance, direction: bullish, made_at: 2025-01-10T12:00:00-05:00 }
+      - { id: 2, person: 2, asset: 4, type: stance, direction: bearish, made_at: 2025-01-10T12:00:00-05:00 }
+    expected:
+      - { call: 1, rule: 1, verdict: wrong,
+          entry_date: 2025-01-13, entry_price: 100000, exit_date: 2026-01-13, exit_price: 95000,
+          asset_return: -0.05, ret_1m: -0.04, ret_3m: -0.16 }
+      - { call: 2, rule: 1, verdict: right,
+          entry_date: 2025-01-13, entry_price: 100000, exit_date: 2026-01-13, exit_price: 95000,
+          asset_return: -0.05, ret_1m: -0.04, ret_3m: -0.16 }
+
+  - name: "rule 1: an S&P 500 call uses SPY's adjusted close (total return), not the index level"
+    note: >-
+      The index level fell (5000 to 4980), but SPY's adjusted close, which includes dividends, rose
+      404/400 - 1 = +1%, so the buy is right. Prices are SPY's adjusted closes.
+    checked_by: ''
+    assets:
+      1: { type: etf, prices: { 2025-01-13: [500, 400], 2025-02-13: [505, 405], 2025-04-11: [490, 393], 2026-01-13: [498, 404] } }
+      10: { name: S&P 500, type: index, proxy: 1, prices: { 2025-01-13: 5000, 2025-02-13: 5050, 2025-04-11: 4900, 2026-01-13: 4980 } }
+    calls:
+      - { id: 1, asset: 10, type: stance, direction: bullish, made_at: 2025-01-10T12:00:00-05:00 }
+    expected:
+      - { call: 1, rule: 1, verdict: right,
+          entry_date: 2025-01-13, entry_price: 400, exit_date: 2026-01-13, exit_price: 404,
+          asset_return: 0.01, ret_1m: 0.0125, ret_3m: -0.0175 }
+
+  - name: 'rule 1: an oil call uses the USO proxy, not the spot price'
+    note: Spot oil rose (76 to 78) but USO fell 72/80 - 1 = -10%, so the sell is right.
+    checked_by: ''
+    assets:
+      20: { name: WTI oil, type: commodity, proxy: 21, prices: { 2025-01-13: 76, 2025-02-13: 74, 2025-04-11: 66, 2026-01-13: 78 } }
+      21: { name: USO, type: etf, prices: { 2025-01-13: 80, 2025-02-13: 78, 2025-04-11: 70, 2026-01-13: 72 } }
+    calls:
+      - { id: 1, asset: 20, type: stance, direction: bearish, made_at: 2025-01-10T12:00:00-05:00 }
+    expected:
+      - { call: 1, rule: 1, verdict: right,
+          entry_date: 2025-01-13, entry_price: 80, exit_date: 2026-01-13, exit_price: 72,
+          asset_return: -0.1, ret_1m: -0.025, ret_3m: -0.125 }
+
+  - name: 'rule 1: 10-year yield calls are judged on the yield level itself'
+    note: A yield has no proxy. It rose from 4.00 to 4.50 (4.5/4 - 1 = +12.5%), so "yields up" is right.
+    checked_by: ''
+    assets:
+      30: { name: US 10-year yield, type: rate, prices: { 2025-01-13: 4.0, 2025-02-13: 4.1, 2025-04-11: 3.9, 2026-01-13: 4.5 } }
+    calls:
+      - { id: 1, person: 1, asset: 30, type: stance, direction: bullish, made_at: 2025-01-10T12:00:00-05:00 }
+      - { id: 2, person: 2, asset: 30, type: stance, direction: bearish, made_at: 2025-01-10T12:00:00-05:00 }
+    expected:
+      - { call: 1, rule: 1, verdict: right,
+          entry_date: 2025-01-13, entry_price: 4, exit_date: 2026-01-13, exit_price: 4.5,
+          asset_return: 0.125, ret_1m: 0.025, ret_3m: -0.025 }
+      - { call: 2, rule: 1, verdict: wrong,
+          entry_date: 2025-01-13, entry_price: 4, exit_date: 2026-01-13, exit_price: 4.5,
+          asset_return: 0.125, ret_1m: 0.025, ret_3m: -0.025 }
+
+  # ---------------------------------------------------------------- rule 1: threads
+  - name: "reversal: a sell closes the buy at the sell's entry and opens a short"
+    note: >-
+      The buy runs 2025-01-13 to 2025-02-13 (the sell's entry): stock +10%, SPY flat, right. The sell
+      runs 12 months from 2025-02-13: stock 88/110 - 1 = -20%, SPY 525/500 - 1 = +5%, right. Context
+      returns ignore the reversal: the buy's 3-month return still runs to 2025-04-11.
+    checked_by: ''
+    assets:
+      1: { type: etf, prices: { 2025-01-13: 500, 2025-02-13: 500, 2025-03-13: 510, 2025-04-11: 490, 2025-05-13: 505, 2026-02-13: 525 } }
+      2: { type: stock, prices: { 2025-01-13: 100, 2025-02-13: 110, 2025-03-13: 104.5, 2025-04-11: 99, 2025-05-13: 93.5, 2026-02-13: 88 } }
+    calls:
+      - { id: 1, asset: 2, type: stance, direction: bullish, made_at: 2025-01-10T12:00:00-05:00 }
+      - { id: 2, asset: 2, type: stance, direction: bearish, made_at: 2025-02-12T12:00:00-05:00 }
+    expected:
+      - { call: 1, rule: 1, verdict: right,
+          entry_date: 2025-01-13, entry_price: 100, exit_date: 2025-02-13, exit_price: 110,
+          asset_return: 0.1, benchmark_return: 0, excess_return: 0.1,
+          ret_1m: 0.1, ret_3m: -0.01, benchmark_1m: 0, benchmark_3m: -0.02 }
+      - { call: 2, rule: 1, verdict: right,
+          entry_date: 2025-02-13, entry_price: 110, exit_date: 2026-02-13, exit_price: 88,
+          asset_return: -0.2, benchmark_return: 0.05, excess_return: -0.25,
+          ret_1m: -0.05, ret_3m: -0.15, benchmark_1m: 0.02, benchmark_3m: 0.01 }
+
+  - name: "reaffirm: 'still a buy' keeps the first window and takes the buy's outcome"
+    note: >-
+      Call 2 repeats the buy while it is open. The window still ends 12 months after call 1's entry
+      (2026-01-13), and call 2 is scored on that same position.
+    checked_by: ''
+    assets:
+      1: { type: etf, prices: { 2025-01-13: 500, 2025-02-13: 505, 2025-04-11: 490, 2026-01-13: 510 } }
+      2: { type: stock, prices: { 2025-01-13: 100, 2025-02-13: 103, 2025-04-11: 106, 2026-01-13: 112 } }
+    calls:
+      - { id: 1, asset: 2, type: stance, direction: bullish, made_at: 2025-01-10T12:00:00-05:00 }
+      - { id: 2, asset: 2, type: stance, direction: bullish, made_at: 2025-03-05T12:00:00-05:00 }
+    expected:
+      - { call: 1, rule: 1, verdict: right,
+          entry_date: 2025-01-13, entry_price: 100, exit_date: 2026-01-13, exit_price: 112,
+          asset_return: 0.12, benchmark_return: 0.02, excess_return: 0.1,
+          ret_1m: 0.03, ret_3m: 0.06, benchmark_1m: 0.01, benchmark_3m: -0.02 }
+      - { call: 2, rule: 1, verdict: right,
+          entry_date: 2025-01-13, entry_price: 100, exit_date: 2026-01-13, exit_price: 112,
+          asset_return: 0.12, benchmark_return: 0.02, excess_return: 0.1,
+          ret_1m: 0.03, ret_3m: 0.06, benchmark_1m: 0.01, benchmark_3m: -0.02 }
+
+  - name: 'hold: a hold keeps the buy open until a later sell reverses it'
+    note: >-
+      The hold (call 2) neither closes nor restarts the buy and shares its outcome. The sell (call 3)
+      enters 2025-06-03 and closes the buy there: stock 90/100 - 1 = -10% with SPY flat, wrong. The
+      sell's own window: stock 81/90 - 1 = -10%, SPY 540/500 - 1 = +8%, right.
+    checked_by: ''
+    assets:
+      1: { type: etf, prices: { 2025-01-13: 500, 2025-02-13: 505, 2025-04-11: 490, 2025-06-03: 500, 2025-07-03: 505, 2025-09-03: 510, 2026-06-03: 540 } }
+      2: { type: stock, prices: { 2025-01-13: 100, 2025-02-13: 98, 2025-04-11: 96, 2025-06-03: 90, 2025-07-03: 88, 2025-09-03: 85.5, 2026-06-03: 81 } }
+    calls:
+      - { id: 1, asset: 2, type: stance, direction: bullish, made_at: 2025-01-10T12:00:00-05:00 }
+      - { id: 2, asset: 2, type: stance, direction: hold, made_at: 2025-04-01T12:00:00-04:00 }
+      - { id: 3, asset: 2, type: stance, direction: bearish, made_at: 2025-06-02T12:00:00-04:00 }
+    expected:
+      - { call: 1, rule: 1, verdict: wrong,
+          entry_date: 2025-01-13, entry_price: 100, exit_date: 2025-06-03, exit_price: 90,
+          asset_return: -0.1, benchmark_return: 0, excess_return: -0.1,
+          ret_1m: -0.02, ret_3m: -0.04, benchmark_1m: 0.01, benchmark_3m: -0.02 }
+      - { call: 2, rule: 1, verdict: wrong,
+          entry_date: 2025-01-13, entry_price: 100, exit_date: 2025-06-03, exit_price: 90,
+          asset_return: -0.1, benchmark_return: 0, excess_return: -0.1,
+          ret_1m: -0.02, ret_3m: -0.04, benchmark_1m: 0.01, benchmark_3m: -0.02 }
+      - { call: 3, rule: 1, verdict: right,
+          entry_date: 2025-06-03, entry_price: 90, exit_date: 2026-06-03, exit_price: 81,
+          asset_return: -0.1, benchmark_return: 0.08, excess_return: -0.18,
+          ret_1m: -0.022222, ret_3m: -0.05, benchmark_1m: 0.01, benchmark_3m: 0.02 }
+
+  - name: 'hold: a hold from someone with no stance of their own is not scorable'
+    note: Person 1's buy is scored as usual; person 2 holds nothing, so their hold is hold_without_stance.
+    checked_by: ''
+    assets:
+      1: { type: etf, prices: { 2025-01-13: 500, 2025-02-13: 505, 2025-04-11: 490, 2026-01-13: 510 } }
+      2: { type: stock, prices: { 2025-01-13: 100, 2025-02-13: 104, 2025-04-11: 95, 2026-01-13: 108 } }
+    calls:
+      - { id: 1, person: 1, asset: 2, type: stance, direction: bullish, made_at: 2025-01-10T12:00:00-05:00 }
+      - { id: 2, person: 2, asset: 2, type: stance, direction: hold, made_at: 2025-04-01T12:00:00-04:00 }
+    expected:
+      - { call: 1, rule: 1, verdict: right,
+          entry_date: 2025-01-13, entry_price: 100, exit_date: 2026-01-13, exit_price: 108,
+          asset_return: 0.08, benchmark_return: 0.02, excess_return: 0.06,
+          ret_1m: 0.04, ret_3m: -0.05, benchmark_1m: 0.01, benchmark_3m: -0.02 }
+      - { call: 2, rule: 4, verdict: not_scorable, not_scorable_reason: hold_without_stance }
+
+  - name: 'after a window ends, a hold is not scorable and the next buy opens a fresh window'
+    note: >-
+      The first buy enters 2024-01-11; its anniversary 2025-01-11 is a Saturday, so it exits Friday
+      2025-01-10. The hold on 2025-02-03 finds nothing open. The second buy is a new call with its
+      own 12 months (2025-03-04 to 2026-03-04), not a reaffirm.
+    checked_by: ''
+    assets:
+      1: { type: etf, prices: { 2024-01-11: 400, 2024-02-09: 404, 2024-04-11: 412, 2025-01-10: 440, 2025-03-04: 450, 2025-04-04: 441, 2025-06-04: 459, 2026-03-04: 495 } }
+      2: { type: stock, prices: { 2024-01-11: 20, 2024-02-09: 21, 2024-04-11: 22, 2025-01-10: 25, 2025-03-04: 24, 2025-04-04: 22.8, 2025-06-04: 26.4, 2026-03-04: 30 } }
+    calls:
+      - { id: 1, asset: 2, type: stance, direction: bullish, made_at: 2024-01-10T12:00:00-05:00 }
+      - { id: 2, asset: 2, type: stance, direction: hold, made_at: 2025-02-03T12:00:00-05:00 }
+      - { id: 3, asset: 2, type: stance, direction: bullish, made_at: 2025-03-03T12:00:00-05:00 }
+    expected:
+      - { call: 1, rule: 1, verdict: right,
+          entry_date: 2024-01-11, entry_price: 20, exit_date: 2025-01-10, exit_price: 25,
+          asset_return: 0.25, benchmark_return: 0.1, excess_return: 0.15,
+          ret_1m: 0.05, ret_3m: 0.1, benchmark_1m: 0.01, benchmark_3m: 0.03 }
+      - { call: 2, rule: 4, verdict: not_scorable, not_scorable_reason: hold_without_stance }
+      - { call: 3, rule: 1, verdict: right,
+          entry_date: 2025-03-04, entry_price: 24, exit_date: 2026-03-04, exit_price: 30,
+          asset_return: 0.25, benchmark_return: 0.1, excess_return: 0.15,
+          ret_1m: -0.05, ret_3m: 0.1, benchmark_1m: -0.02, benchmark_3m: 0.02 }
+
+  - name: 'a window whose anniversary is a market holiday exits the trading day before'
+    note: Entry 2024-11-27; the anniversary 2025-11-27 is Thanksgiving, so the exit is 2025-11-26.
+    checked_by: ''
+    assets:
+      1: { type: etf, prices: { 2024-11-27: 450, 2024-12-27: 459, 2025-02-27: 441, 2025-11-26: 495 } }
+      2: { type: stock, prices: { 2024-11-27: 40, 2024-12-27: 41, 2025-02-27: 38, 2025-11-26: 46 } }
+    calls:
+      - { id: 1, asset: 2, type: stance, direction: bullish, made_at: 2024-11-26T12:00:00-05:00 }
+    expected:
+      - { call: 1, rule: 1, verdict: right,
+          entry_date: 2024-11-27, entry_price: 40, exit_date: 2025-11-26, exit_price: 46,
+          asset_return: 0.15, benchmark_return: 0.1, excess_return: 0.05,
+          ret_1m: 0.025, ret_3m: -0.05, benchmark_1m: 0.02, benchmark_3m: -0.02 }
+
+  - name: 'same day: a buy and then a sell on one day leave only the sell'
+    note: Both calls enter on Monday 2025-01-13, so the buy would last zero days (same_day_reversal).
+    checked_by: ''
+    assets:
+      1: { type: etf, prices: { 2025-01-13: 500, 2025-02-13: 505, 2025-04-11: 490, 2026-01-13: 510 } }
+      2: { type: stock, prices: { 2025-01-13: 100, 2025-02-13: 96, 2025-04-11: 92, 2026-01-13: 90 } }
+    calls:
+      - { id: 1, asset: 2, type: stance, direction: bullish, made_at: 2025-01-10T10:00:00-05:00 }
+      - { id: 2, asset: 2, type: stance, direction: bearish, made_at: 2025-01-10T14:00:00-05:00 }
+    expected:
+      - { call: 1, rule: 4, verdict: not_scorable, not_scorable_reason: same_day_reversal }
+      - { call: 2, rule: 1, verdict: right,
+          entry_date: 2025-01-13, entry_price: 100, exit_date: 2026-01-13, exit_price: 90,
+          asset_return: -0.1, benchmark_return: 0.02, excess_return: -0.12,
+          ret_1m: -0.04, ret_3m: -0.08, benchmark_1m: 0.01, benchmark_3m: -0.02 }
+
+  - name: 'same day: a buy reaffirmed and then reversed on one day is not scorable, nor is the reaffirm'
+    note: The reaffirm (call 2) shares the buy's fate. The sell is judged on its own 12 months.
+    checked_by: ''
+    assets:
+      1: { type: etf, prices: { 2025-01-13: 500, 2025-02-13: 505, 2025-04-11: 490, 2026-01-13: 510 } }
+      2: { type: stock, prices: { 2025-01-13: 100, 2025-02-13: 101, 2025-04-11: 99, 2026-01-13: 101 } }
+    calls:
+      - { id: 1, asset: 2, type: stance, direction: bullish, made_at: 2025-01-10T10:00:00-05:00 }
+      - { id: 2, asset: 2, type: stance, direction: bullish, made_at: 2025-01-10T11:00:00-05:00 }
+      - { id: 3, asset: 2, type: stance, direction: bearish, made_at: 2025-01-10T14:00:00-05:00 }
+    expected:
+      - { call: 1, rule: 4, verdict: not_scorable, not_scorable_reason: same_day_reversal }
+      - { call: 2, rule: 4, verdict: not_scorable, not_scorable_reason: same_day_reversal }
+      - { call: 3, rule: 1, verdict: right,
+          entry_date: 2025-01-13, entry_price: 100, exit_date: 2026-01-13, exit_price: 101,
+          asset_return: 0.01, benchmark_return: 0.02, excess_return: -0.01,
+          ret_1m: 0.01, ret_3m: -0.01, benchmark_1m: 0.01, benchmark_3m: -0.02 }
+
+  - name: "weekend: a Saturday buy and a Sunday sell share Monday's entry"
+    note: Both enter Monday 2025-01-13, so the buy is a same-day reversal. Stock -3%, SPY +2%.
+    checked_by: ''
+    assets:
+      1: { type: etf, prices: { 2025-01-13: 500, 2025-02-13: 505, 2025-04-11: 490, 2026-01-13: 510 } }
+      2: { type: stock, prices: { 2025-01-13: 100, 2025-02-13: 103, 2025-04-11: 101, 2026-01-13: 97 } }
+    calls:
+      - { id: 1, asset: 2, type: stance, direction: bullish, made_at: 2025-01-11T12:00:00-05:00 }
+      - { id: 2, asset: 2, type: stance, direction: bearish, made_at: 2025-01-12T12:00:00-05:00 }
+    expected:
+      - { call: 1, rule: 4, verdict: not_scorable, not_scorable_reason: same_day_reversal }
+      - { call: 2, rule: 1, verdict: right,
+          entry_date: 2025-01-13, entry_price: 100, exit_date: 2026-01-13, exit_price: 97,
+          asset_return: -0.03, benchmark_return: 0.02, excess_return: -0.05,
+          ret_1m: 0.03, ret_3m: 0.01, benchmark_1m: 0.01, benchmark_3m: -0.02 }
+
+  - name: 'a call marked not scorable inside a thread changes nothing'
+    note: >-
+      Call 2 ("sell if earnings miss") is conditional, so it neither reverses the buy nor counts. Call 3
+      then reaffirms the buy that is still open. Stock -1%, SPY +2%: the buy is wrong.
+    checked_by: ''
+    assets:
+      1: { type: etf, prices: { 2025-01-13: 500, 2025-02-13: 505, 2025-04-11: 490, 2026-01-13: 510 } }
+      2: { type: stock, prices: { 2025-01-13: 100, 2025-02-13: 97, 2025-04-11: 95, 2026-01-13: 99 } }
+    calls:
+      - { id: 1, asset: 2, type: stance, direction: bullish, made_at: 2025-01-10T12:00:00-05:00 }
+      - { id: 2, asset: 2, type: stance, direction: bearish, made_at: 2025-02-12T12:00:00-05:00, not_scorable: conditional }
+      - { id: 3, asset: 2, type: stance, direction: bullish, made_at: 2025-03-05T12:00:00-05:00 }
+    expected:
+      - { call: 1, rule: 1, verdict: wrong,
+          entry_date: 2025-01-13, entry_price: 100, exit_date: 2026-01-13, exit_price: 99,
+          asset_return: -0.01, benchmark_return: 0.02, excess_return: -0.03,
+          ret_1m: -0.03, ret_3m: -0.05, benchmark_1m: 0.01, benchmark_3m: -0.02 }
+      - { call: 2, rule: 4, verdict: not_scorable, not_scorable_reason: conditional }
+      - { call: 3, rule: 1, verdict: wrong,
+          entry_date: 2025-01-13, entry_price: 100, exit_date: 2026-01-13, exit_price: 99,
+          asset_return: -0.01, benchmark_return: 0.02, excess_return: -0.03,
+          ret_1m: -0.03, ret_3m: -0.05, benchmark_1m: 0.01, benchmark_3m: -0.02 }
+
+  # ---------------------------------------------------------------- Congress trades
+  - name: 'congress: a purchase opens a position and a later sale closes it'
+    note: >-
+      Entry and exit are the closes on the trade dates. Any sale closes the whole purchase, partial
+      or not, since amounts are only disclosed as ranges. Stock 69/60 - 1 = +15%, SPY +4%. The sale
+      itself is not scored.
+    checked_by: ''
+    assets:
+      1: { type: etf, prices: { 2025-03-03: 500, 2025-04-03: 480, 2025-06-03: 510, 2025-06-16: 520 } }
+      2: { type: stock, prices: { 2025-03-03: 60, 2025-04-03: 57, 2025-06-03: 63, 2025-06-16: 69 } }
+    calls:
+      - { id: 1, asset: 2, type: trade, direction: bullish, trade_date: 2025-03-03 }
+      - { id: 2, asset: 2, type: trade, direction: bearish, trade_date: 2025-06-16 }
+    expected:
+      - { call: 1, rule: 1, verdict: right,
+          entry_date: 2025-03-03, entry_price: 60, exit_date: 2025-06-16, exit_price: 69,
+          asset_return: 0.15, benchmark_return: 0.04, excess_return: 0.11,
+          ret_1m: -0.05, ret_3m: 0.05, benchmark_1m: -0.04, benchmark_3m: 0.02 }
+      - { call: 2, rule: 4, verdict: not_scorable, not_scorable_reason: closing_trade }
+
+  - name: 'congress: a second purchase while one is open reaffirms the first'
+    note: >-
+      The second purchase does not restart the 12 months that began 2025-03-03 and is scored on the
+      first purchase's position. Stock +5%, SPY +12%: wrong.
+    checked_by: ''
+    assets:
+      1: { type: etf, prices: { 2025-03-03: 500, 2025-04-03: 480, 2025-06-03: 510, 2026-03-03: 560 } }
+      2: { type: stock, prices: { 2025-03-03: 60, 2025-04-03: 57, 2025-06-03: 63, 2026-03-03: 63 } }
+    calls:
+      - { id: 1, asset: 2, type: trade, direction: bullish, trade_date: 2025-03-03 }
+      - { id: 2, asset: 2, type: trade, direction: bullish, trade_date: 2025-05-01 }
+    expected:
+      - { call: 1, rule: 1, verdict: wrong,
+          entry_date: 2025-03-03, entry_price: 60, exit_date: 2026-03-03, exit_price: 63,
+          asset_return: 0.05, benchmark_return: 0.12, excess_return: -0.07,
+          ret_1m: -0.05, ret_3m: 0.05, benchmark_1m: -0.04, benchmark_3m: 0.02 }
+      - { call: 2, rule: 1, verdict: wrong,
+          entry_date: 2025-03-03, entry_price: 60, exit_date: 2026-03-03, exit_price: 63,
+          asset_return: 0.05, benchmark_return: 0.12, excess_return: -0.07,
+          ret_1m: -0.05, ret_3m: 0.05, benchmark_1m: -0.04, benchmark_3m: 0.02 }
+
+  - name: 'congress: a sale with no recorded purchase opens a short'
+    note: Stock 36/30 - 1 = +20% against SPY +10%, so the short is wrong.
+    checked_by: ''
+    assets:
+      1: { type: etf, prices: { 2025-04-02: 500, 2025-05-02: 490, 2025-07-02: 520, 2026-04-02: 550 } }
+      2: { type: stock, prices: { 2025-04-02: 30, 2025-05-02: 27, 2025-07-02: 33, 2026-04-02: 36 } }
+    calls:
+      - { id: 1, asset: 2, type: trade, direction: bearish, trade_date: 2025-04-02 }
+    expected:
+      - { call: 1, rule: 1, verdict: wrong,
+          entry_date: 2025-04-02, entry_price: 30, exit_date: 2026-04-02, exit_price: 36,
+          asset_return: 0.2, benchmark_return: 0.1, excess_return: 0.1,
+          ret_1m: -0.1, ret_3m: 0.1, benchmark_1m: -0.02, benchmark_3m: 0.04 }
+
+  - name: 'congress: a purchase while a short is open reverses it'
+    note: >-
+      The short runs 2025-04-02 to 2025-05-01: stock -10%, SPY -2%, right. The purchase runs 12
+      months from 2025-05-01: stock 32.4/27 - 1 = +20%, SPY 539/490 - 1 = +10%, right. The short's
+      1-month date 2025-05-02 has no listed price, so the 2025-05-01 prices carry forward.
+    checked_by: ''
+    assets:
+      1: { type: etf, prices: { 2025-04-02: 500, 2025-05-01: 490, 2025-05-30: 494.9, 2025-07-02: 510, 2025-08-01: 499.8, 2026-05-01: 539 } }
+      2: { type: stock, prices: { 2025-04-02: 30, 2025-05-01: 27, 2025-05-30: 28.35, 2025-07-02: 29.7, 2025-08-01: 25.65, 2026-05-01: 32.4 } }
+    calls:
+      - { id: 1, asset: 2, type: trade, direction: bearish, trade_date: 2025-04-02 }
+      - { id: 2, asset: 2, type: trade, direction: bullish, trade_date: 2025-05-01 }
+    expected:
+      - { call: 1, rule: 1, verdict: right,
+          entry_date: 2025-04-02, entry_price: 30, exit_date: 2025-05-01, exit_price: 27,
+          asset_return: -0.1, benchmark_return: -0.02, excess_return: -0.08,
+          ret_1m: -0.1, ret_3m: -0.01, benchmark_1m: -0.02, benchmark_3m: 0.02 }
+      - { call: 2, rule: 1, verdict: right,
+          entry_date: 2025-05-01, entry_price: 27, exit_date: 2026-05-01, exit_price: 32.4,
+          asset_return: 0.2, benchmark_return: 0.1, excess_return: 0.1,
+          ret_1m: 0.05, ret_3m: -0.05, benchmark_1m: 0.01, benchmark_3m: 0.02 }
+
+  - name: "congress: a sale dated on a Saturday closes the purchase at Friday's close"
+    note: The sale's trade date 2025-06-14 is a Saturday, so it uses Friday 2025-06-13. Stock -5%, SPY +1%.
+    checked_by: ''
+    assets:
+      1: { type: etf, prices: { 2025-03-03: 500, 2025-04-03: 480, 2025-06-03: 510, 2025-06-13: 505 } }
+      2: { type: stock, prices: { 2025-03-03: 60, 2025-04-03: 57, 2025-06-03: 63, 2025-06-13: 57 } }
+    calls:
+      - { id: 1, asset: 2, type: trade, direction: bullish, trade_date: 2025-03-03 }
+      - { id: 2, asset: 2, type: trade, direction: bearish, trade_date: 2025-06-14 }
+    expected:
+      - { call: 1, rule: 1, verdict: wrong,
+          entry_date: 2025-03-03, entry_price: 60, exit_date: 2025-06-13, exit_price: 57,
+          asset_return: -0.05, benchmark_return: 0.01, excess_return: -0.06,
+          ret_1m: -0.05, ret_3m: 0.05, benchmark_1m: -0.04, benchmark_3m: 0.02 }
+      - { call: 2, rule: 4, verdict: not_scorable, not_scorable_reason: closing_trade }
+
+  - name: 'congress: bought calls count as a purchase and bought puts as a sale of the underlying'
+    note: >-
+      Person 1 bought call options (bullish), person 2 bought put options (bearish), both measured on
+      the underlying stock: +20% against SPY +10%.
+    checked_by: ''
+    assets:
+      1: { type: etf, prices: { 2025-04-02: 500, 2025-05-02: 490, 2025-07-02: 520, 2026-04-02: 550 } }
+      2: { type: stock, prices: { 2025-04-02: 50, 2025-05-02: 52, 2025-07-02: 54, 2026-04-02: 60 } }
+    calls:
+      - { id: 1, person: 1, asset: 2, type: trade, direction: bullish, trade_date: 2025-04-02 } # bought calls
+      - { id: 2, person: 2, asset: 2, type: trade, direction: bearish, trade_date: 2025-04-02 } # bought puts
+    expected:
+      - { call: 1, rule: 1, verdict: right,
+          entry_date: 2025-04-02, entry_price: 50, exit_date: 2026-04-02, exit_price: 60,
+          asset_return: 0.2, benchmark_return: 0.1, excess_return: 0.1,
+          ret_1m: 0.04, ret_3m: 0.08, benchmark_1m: -0.02, benchmark_3m: 0.04 }
+      - { call: 2, rule: 1, verdict: wrong,
+          entry_date: 2025-04-02, entry_price: 50, exit_date: 2026-04-02, exit_price: 60,
+          asset_return: 0.2, benchmark_return: 0.1, excess_return: 0.1,
+          ret_1m: 0.04, ret_3m: 0.08, benchmark_1m: -0.02, benchmark_3m: 0.04 }
+
+  - name: 'congress: a purchase and a sale on the same trade date leave nothing to score'
+    note: The purchase would be held for zero days; the sale only closes it.
+    checked_by: ''
+    assets:
+      2: { type: stock }
+    calls:
+      - { id: 1, asset: 2, type: trade, direction: bullish, trade_date: 2025-03-03 }
+      - { id: 2, asset: 2, type: trade, direction: bearish, trade_date: 2025-03-03 }
+    expected:
+      - { call: 1, rule: 4, verdict: not_scorable, not_scorable_reason: same_day_reversal }
+      - { call: 2, rule: 4, verdict: not_scorable, not_scorable_reason: closing_trade }
+
+  # ---------------------------------------------------------------- delistings, splits, tickers, gaps
+  - name: 'delisting: the window ends at the last traded close'
+    note: The stock was taken over; its last close was 2025-06-20. Stock 52/40 - 1 = +30%, SPY +4% to the same day.
+    checked_by: ''
+    assets:
+      1: { type: etf, prices: { 2025-01-13: 500, 2025-02-13: 505, 2025-04-11: 490, 2025-06-20: 520 } }
+      5: { type: stock, last_price_date: 2025-06-20, prices: { 2025-01-13: 40, 2025-02-13: 42, 2025-04-11: 41, 2025-06-20: 52 } }
+    calls:
+      - { id: 1, asset: 5, type: stance, direction: bullish, made_at: 2025-01-10T12:00:00-05:00 }
+    expected:
+      - { call: 1, rule: 1, verdict: right,
+          entry_date: 2025-01-13, entry_price: 40, exit_date: 2025-06-20, exit_price: 52,
+          asset_return: 0.3, benchmark_return: 0.04, excess_return: 0.26,
+          ret_1m: 0.05, ret_3m: 0.025, benchmark_1m: 0.01, benchmark_3m: -0.02 }
+
+  - name: 'delisting: a stock whose last close is on the entry day is not scorable (ruling R5c)'
+    note: Entry and exit would both be 2025-01-13, a holding period of zero days.
+    checked_by: ''
+    assets:
+      1: { type: etf, prices: { 2025-01-13: 500 } }
+      5: { type: stock, last_price_date: 2025-01-13, prices: { 2025-01-08: 40, 2025-01-13: 41 } }
+    calls:
+      - { id: 1, asset: 5, type: stance, direction: bullish, made_at: 2025-01-10T12:00:00-05:00 }
+    expected:
+      - { call: 1, rule: 4, verdict: not_scorable, not_scorable_reason: no_price_data }
+
+  - name: 'delisting: a call made after the stock stopped trading is not scorable'
+    note: The last close was 2025-06-20; the call's entry would be 2025-07-02.
+    checked_by: ''
+    assets:
+      5: { type: stock, last_price_date: 2025-06-20, prices: { 2025-06-20: 52 } }
+    calls:
+      - { id: 1, asset: 5, type: stance, direction: bullish, made_at: 2025-07-01T12:00:00-04:00 }
+    expected:
+      - { call: 1, rule: 4, verdict: not_scorable, not_scorable_reason: no_price_data }
+
+  - name: 'split: a 4-for-1 split mid-window is handled by adjusted closes'
+    note: >-
+      Raw closes fall from 400 to 115 (-71%) only because of the 4-for-1 split on 2025-06-02.
+      Adjusted closes go from 100 to 115: +15% against SPY +2%.
+    checked_by: ''
+    assets:
+      1: { type: etf, prices: { 2025-01-13: 500, 2025-02-13: 505, 2025-04-11: 490, 2026-01-13: 510 } }
+      6: { type: stock, prices: { 2025-01-13: [400, 100], 2025-02-13: [408, 102], 2025-04-11: [392, 98], 2025-05-30: [440, 110], 2025-06-02: [111, 111], 2026-01-13: [115, 115] } }
+    calls:
+      - { id: 1, asset: 6, type: stance, direction: bullish, made_at: 2025-01-10T12:00:00-05:00 }
+    expected:
+      - { call: 1, rule: 1, verdict: right,
+          entry_date: 2025-01-13, entry_price: 100, exit_date: 2026-01-13, exit_price: 115,
+          asset_return: 0.15, benchmark_return: 0.02, excess_return: 0.13,
+          ret_1m: 0.02, ret_3m: -0.02, benchmark_1m: 0.01, benchmark_3m: -0.02 }
+
+  - name: 'ticker change: the call follows the asset, not its ticker'
+    note: >-
+      The call said "buy OLDC"; on 2025-06-09 the company's ticker became NEWC. Calls and prices are
+      kept by the asset's stable id, so the window runs on unbroken: 236/200 - 1 = +18%.
+    checked_by: ''
+    assets:
+      1: { type: etf, prices: { 2025-01-13: 500, 2025-02-13: 505, 2025-04-11: 490, 2026-01-13: 510 } }
+      7: { name: OLDC (NEWC from 2025-06-09), type: stock, prices: { 2025-01-13: 200, 2025-02-13: 210, 2025-04-11: 190, 2025-06-06: 214, 2025-06-09: 216, 2026-01-13: 236 } }
+    calls:
+      - { id: 1, asset: 7, type: stance, direction: bullish, made_at: 2025-01-10T12:00:00-05:00 }
+    expected:
+      - { call: 1, rule: 1, verdict: right,
+          entry_date: 2025-01-13, entry_price: 200, exit_date: 2026-01-13, exit_price: 236,
+          asset_return: 0.18, benchmark_return: 0.02, excess_return: 0.16,
+          ret_1m: 0.05, ret_3m: -0.05, benchmark_1m: 0.01, benchmark_3m: -0.02 }
+
+  - name: "price gap: a halted stock's exit uses the last close before the halt"
+    note: >-
+      Trading was halted on 2026-01-12 and 2026-01-13, so the exit on 2026-01-13 uses the 2026-01-09
+      close of 109: +9% against SPY +2%.
+    checked_by: ''
+    assets:
+      1: { type: etf, prices: { 2025-01-13: 500, 2025-02-13: 505, 2025-04-11: 490, 2026-01-13: 510 } }
+      2: { type: stock, prices: { 2025-01-13: 100, 2025-02-13: 104, 2025-04-11: 95, 2026-01-09: 109 } }
+    calls:
+      - { id: 1, asset: 2, type: stance, direction: bullish, made_at: 2025-01-10T12:00:00-05:00 }
+    expected:
+      - { call: 1, rule: 1, verdict: right,
+          entry_date: 2025-01-13, entry_price: 100, exit_date: 2026-01-13, exit_price: 109,
+          asset_return: 0.09, benchmark_return: 0.02, excess_return: 0.07,
+          ret_1m: 0.04, ret_3m: -0.05, benchmark_1m: 0.01, benchmark_3m: -0.02 }
+
+  - name: 'price gap: no price on the entry day uses the last close before it'
+    note: The stock has no price on the entry day 2025-01-13, so entry uses the 2025-01-10 close of 100.
+    checked_by: ''
+    assets:
+      1: { type: etf, prices: { 2025-01-13: 500, 2025-02-13: 505, 2025-04-11: 490, 2026-01-13: 510 } }
+      2: { type: stock, prices: { 2025-01-10: 100, 2025-02-13: 104, 2025-04-11: 95, 2026-01-13: 106 } }
+    calls:
+      - { id: 1, asset: 2, type: stance, direction: bullish, made_at: 2025-01-10T12:00:00-05:00 }
+    expected:
+      - { call: 1, rule: 1, verdict: right,
+          entry_date: 2025-01-13, entry_price: 100, exit_date: 2026-01-13, exit_price: 106,
+          asset_return: 0.06, benchmark_return: 0.02, excess_return: 0.04,
+          ret_1m: 0.04, ret_3m: -0.05, benchmark_1m: 0.01, benchmark_3m: -0.02 }
+
+  - name: "pre-IPO: a call before the stock's first price is not scorable"
+    note: Review Focus 1. The stock's first price is 2025-05-09; the call's entry is 2025-01-13.
+    checked_by: ''
+    assets:
+      1: { type: etf, prices: { 2025-01-13: 500, 2026-01-13: 510 } }
+      8: { type: stock, prices: { 2025-05-09: 45, 2026-01-13: 60 } }
+    calls:
+      - { id: 1, asset: 8, type: stance, direction: bullish, made_at: 2025-01-10T12:00:00-05:00 }
+    expected:
+      - { call: 1, rule: 4, verdict: not_scorable, not_scorable_reason: no_price_data }
+
+  # ---------------------------------------------------------------- when a call was made
+  - name: 'weekend and after hours: Saturday noon and Friday 8:30 pm calls both enter on Monday'
+    note: Same prices as the first case, so both calls get its answer.
+    checked_by: ''
+    assets:
+      1: { type: etf, prices: { 2025-01-13: 500, 2025-02-13: 505, 2025-04-11: 490, 2026-01-13: 510 } }
+      2: { type: stock, prices: { 2025-01-13: 100, 2025-02-13: 104, 2025-04-11: 95, 2026-01-13: 108 } }
+    calls:
+      - { id: 1, person: 1, asset: 2, type: stance, direction: bullish, made_at: 2025-01-11T12:00:00-05:00 }
+      - { id: 2, person: 2, asset: 2, type: stance, direction: bullish, made_at: 2025-01-10T20:30:00-05:00 }
+    expected:
+      - { call: 1, rule: 1, verdict: right,
+          entry_date: 2025-01-13, entry_price: 100, exit_date: 2026-01-13, exit_price: 108,
+          asset_return: 0.08, benchmark_return: 0.02, excess_return: 0.06,
+          ret_1m: 0.04, ret_3m: -0.05, benchmark_1m: 0.01, benchmark_3m: -0.02 }
+      - { call: 2, rule: 1, verdict: right,
+          entry_date: 2025-01-13, entry_price: 100, exit_date: 2026-01-13, exit_price: 108,
+          asset_return: 0.08, benchmark_return: 0.02, excess_return: 0.06,
+          ret_1m: 0.04, ret_3m: -0.05, benchmark_1m: 0.01, benchmark_3m: -0.02 }
+
+  - name: 'after hours: the New York date decides the entry, not the UTC date'
+    note: >-
+      Made at 02:00 UTC on Friday 2025-01-10, which is 9 pm Thursday in New York, so the entry is
+      Friday 2025-01-10, not Monday. The anniversary 2026-01-10 is a Saturday: exit Friday 2026-01-09.
+    checked_by: ''
+    assets:
+      1: { type: etf, prices: { 2025-01-10: 500, 2025-02-10: 510, 2025-04-10: 495, 2026-01-09: 525 } }
+      2: { type: stock, prices: { 2025-01-10: 80, 2025-02-10: 84, 2025-04-10: 76, 2026-01-09: 88, 2026-01-12: 70 } }
+    calls:
+      - { id: 1, asset: 2, type: stance, direction: bullish, made_at: 2025-01-10T02:00:00Z }
+    expected:
+      - { call: 1, rule: 1, verdict: right,
+          entry_date: 2025-01-10, entry_price: 80, exit_date: 2026-01-09, exit_price: 88,
+          asset_return: 0.1, benchmark_return: 0.05, excess_return: 0.05,
+          ret_1m: 0.05, ret_3m: -0.05, benchmark_1m: 0.02, benchmark_3m: -0.01 }
+
+  - name: 'holiday: calls made the evening before and on a market holiday enter after it'
+    note: >-
+      July 4, 2025 (a Friday) is a holiday, so calls made on Thursday evening and on the holiday
+      both enter Monday 2025-07-07. Stock 30/25 - 1 = +20%, SPY +5%.
+    checked_by: ''
+    assets:
+      1: { type: etf, prices: { 2025-07-07: 600, 2025-08-07: 612, 2025-10-07: 594, 2026-07-07: 630 } }
+      2: { type: stock, prices: { 2025-07-03: 24, 2025-07-07: 25, 2025-08-07: 26, 2025-10-07: 24, 2026-07-07: 30 } }
+    calls:
+      - { id: 1, person: 1, asset: 2, type: stance, direction: bullish, made_at: 2025-07-03T18:00:00-04:00 }
+      - { id: 2, person: 2, asset: 2, type: stance, direction: bullish, made_at: 2025-07-04T12:00:00-04:00 }
+    expected:
+      - { call: 1, rule: 1, verdict: right,
+          entry_date: 2025-07-07, entry_price: 25, exit_date: 2026-07-07, exit_price: 30,
+          asset_return: 0.2, benchmark_return: 0.05, excess_return: 0.15,
+          ret_1m: 0.04, ret_3m: -0.04, benchmark_1m: 0.02, benchmark_3m: -0.01 }
+      - { call: 2, rule: 1, verdict: right,
+          entry_date: 2025-07-07, entry_price: 25, exit_date: 2026-07-07, exit_price: 30,
+          asset_return: 0.2, benchmark_return: 0.05, excess_return: 0.15,
+          ret_1m: 0.04, ret_3m: -0.04, benchmark_1m: 0.02, benchmark_3m: -0.01 }
+
+  # ---------------------------------------------------------------- rule 2: price targets
+  # Targets are judged on the index's own close (its level), never on the return proxy.
+  # Each target states its direction: bullish when the target is above the level when made.
+  - name: 'rule 2: a target with the right direction but a miss is right'
+    note: Level 5000 when made, target 5500, actual 6000. Both moves are up. Miss = |6000 - 5500| / 6000.
+    checked_by: ''
+    assets:
+      10: { name: S&P 500, type: index, proxy: 1, prices: { 2025-01-13: 5000, 2025-12-31: 6000 } }
+    calls:
+      - { id: 1, asset: 10, type: target, direction: bullish, target: 5500, deadline: 2025-12-31, made_at: 2025-01-10T12:00:00-05:00 }
+    expected:
+      - { call: 1, rule: 2, verdict: right,
+          entry_date: 2025-01-13, entry_price: 5000, exit_date: 2025-12-31, exit_price: 6000, miss_pct: 0.083333 }
+
+  - name: 'rule 2: a target with the wrong direction is wrong'
+    note: Target 5500 above 5000, but the index ended at 4500. Miss = |4500 - 5500| / 4500.
+    checked_by: ''
+    assets:
+      10: { name: S&P 500, type: index, proxy: 1, prices: { 2025-01-13: 5000, 2025-12-31: 4500 } }
+    calls:
+      - { id: 1, asset: 10, type: target, direction: bullish, target: 5500, deadline: 2025-12-31, made_at: 2025-01-10T12:00:00-05:00 }
+    expected:
+      - { call: 1, rule: 2, verdict: wrong,
+          entry_date: 2025-01-13, entry_price: 5000, exit_date: 2025-12-31, exit_price: 4500, miss_pct: 0.222222 }
+
+  - name: 'rule 2: a bearish target is right when the index falls, even short of the target'
+    note: Target 4500 below 5000; the index fell to 4800. Miss = 300 / 4800.
+    checked_by: ''
+    assets:
+      10: { name: S&P 500, type: index, proxy: 1, prices: { 2025-01-13: 5000, 2025-12-31: 4800 } }
+    calls:
+      - { id: 1, asset: 10, type: target, direction: bearish, target: 4500, deadline: 2025-12-31, made_at: 2025-01-10T12:00:00-05:00 }
+    expected:
+      - { call: 1, rule: 2, verdict: right,
+          entry_date: 2025-01-13, entry_price: 5000, exit_date: 2025-12-31, exit_price: 4800, miss_pct: 0.0625 }
+
+  - name: 'rule 2: an index that ends where it started is wrong for a target above it'
+    note: The target pointed up; a flat index has no direction, which doesn't match. Miss = 500 / 5000.
+    checked_by: ''
+    assets:
+      10: { name: S&P 500, type: index, proxy: 1, prices: { 2025-01-13: 5000, 2025-12-31: 5000 } }
+    calls:
+      - { id: 1, asset: 10, type: target, direction: bullish, target: 5500, deadline: 2025-12-31, made_at: 2025-01-10T12:00:00-05:00 }
+    expected:
+      - { call: 1, rule: 2, verdict: wrong,
+          entry_date: 2025-01-13, entry_price: 5000, exit_date: 2025-12-31, exit_price: 5000, miss_pct: 0.1 }
+
+  - name: 'rule 2: a target set 89 days before its deadline is late; 90 days counts'
+    note: >-
+      2025-10-03 is 89 days before 2025-12-31 (late_target); 2025-10-02 is 90 days before, so person
+      2's target counts. It enters 2025-10-03 at 5800: up to 6250, right; miss = 250 / 6250.
+    checked_by: ''
+    assets:
+      10: { name: S&P 500, type: index, proxy: 1, prices: { 2025-10-03: 5800, 2025-10-06: 5850, 2025-12-31: 6250 } }
+    calls:
+      - { id: 1, person: 1, asset: 10, type: target, direction: bullish, target: 6000, deadline: 2025-12-31, made_at: 2025-10-03T12:00:00-04:00 }
+      - { id: 2, person: 2, asset: 10, type: target, direction: bullish, target: 6000, deadline: 2025-12-31, made_at: 2025-10-02T12:00:00-04:00 }
+    expected:
+      - { call: 1, rule: 4, verdict: not_scorable, not_scorable_reason: late_target }
+      - { call: 2, rule: 2, verdict: right,
+          entry_date: 2025-10-03, entry_price: 5800, exit_date: 2025-12-31, exit_price: 6250, miss_pct: 0.04 }
+
+  - name: 'rule 2: only the first target for a deadline counts; a revision is not scored'
+    note: The year-end target of 5500 counts (miss = 750 / 6250); the June revision to 6200 does not.
+    checked_by: ''
+    assets:
+      10: { name: S&P 500, type: index, proxy: 1, prices: { 2025-01-13: 5000, 2025-06-03: 5600, 2025-12-31: 6250 } }
+    calls:
+      - { id: 1, asset: 10, type: target, direction: bullish, target: 5500, deadline: 2025-12-31, made_at: 2025-01-10T12:00:00-05:00 }
+      - { id: 2, asset: 10, type: target, direction: bullish, target: 6200, deadline: 2025-12-31, made_at: 2025-06-02T12:00:00-04:00 }
+    expected:
+      - { call: 1, rule: 2, verdict: right,
+          entry_date: 2025-01-13, entry_price: 5000, exit_date: 2025-12-31, exit_price: 6250, miss_pct: 0.12 }
+      - { call: 2, rule: 4, verdict: not_scorable, not_scorable_reason: revision }
+
+  - name: 'rule 2: a target whose deadline is after today is open'
+    note: Only the level when made is known; the actual level and miss wait for the deadline.
+    checked_by: ''
+    assets:
+      10: { name: S&P 500, type: index, proxy: 1, prices: { 2026-03-03: 6500, 2026-11-06: 6800 } }
+    calls:
+      - { id: 1, asset: 10, type: target, direction: bullish, target: 7000, deadline: 2026-12-31, made_at: 2026-03-02T12:00:00-05:00 }
+    expected:
+      - { call: 1, rule: 2, verdict: open, entry_date: 2026-03-03, entry_price: 6500 }
+
+  - name: 'rule 2: a 10-year yield target is judged on the yield level'
+    note: Yield 4.5 when made, target 4.0 (down), actual 4.2 (down). Miss = 0.2 / 4.2.
+    checked_by: ''
+    assets:
+      30: { name: US 10-year yield, type: rate, prices: { 2025-01-13: 4.5, 2025-12-31: 4.2 } }
+    calls:
+      - { id: 1, asset: 30, type: target, direction: bearish, target: 4.0, deadline: 2025-12-31, made_at: 2025-01-10T12:00:00-05:00 }
+    expected:
+      - { call: 1, rule: 2, verdict: right,
+          entry_date: 2025-01-13, entry_price: 4.5, exit_date: 2025-12-31, exit_price: 4.2, miss_pct: 0.047619 }
+
+  - name: 'rule 2: a deadline on a holiday is judged at the close before it'
+    note: The deadline 2026-01-01 is a holiday, so the actual is the 2025-12-31 close (5200). Miss = 400 / 5200.
+    checked_by: ''
+    assets:
+      10: { name: S&P 500, type: index, proxy: 1, prices: { 2025-01-13: 5000, 2025-12-31: 5200, 2026-01-02: 4700 } }
+    calls:
+      - { id: 1, asset: 10, type: target, direction: bearish, target: 4800, deadline: 2026-01-01, made_at: 2025-01-10T12:00:00-05:00 }
+    expected:
+      - { call: 1, rule: 2, verdict: wrong,
+          entry_date: 2025-01-13, entry_price: 5000, exit_date: 2025-12-31, exit_price: 5200, miss_pct: 0.076923 }
+
+  - name: "rule 2: a deadline on a weekend is judged at Friday's close"
+    note: The deadline 2025-11-30 is a Sunday, so the actual is Friday 2025-11-28 (5500). Miss = 100 / 5500.
+    checked_by: ''
+    assets:
+      10: { name: S&P 500, type: index, proxy: 1, prices: { 2025-01-13: 5000, 2025-11-28: 5500, 2025-12-01: 5700 } }
+    calls:
+      - { id: 1, asset: 10, type: target, direction: bullish, target: 5600, deadline: 2025-11-30, made_at: 2025-01-10T12:00:00-05:00 }
+    expected:
+      - { call: 1, rule: 2, verdict: right,
+          entry_date: 2025-01-13, entry_price: 5000, exit_date: 2025-11-28, exit_price: 5500, miss_pct: 0.018182 }
+
+  - name: 'rule 2: a target with no level when made has no price data'
+    note: >-
+      The index's levels start 2025-03-03, after the target's entry, so there is no level to set its
+      direction from (it stays empty) and nothing to measure.
+    checked_by: ''
+    assets:
+      11: { name: An index with late data, type: index, prices: { 2025-03-03: 5000, 2025-12-31: 6000 } }
+    calls:
+      - { id: 1, asset: 11, type: target, target: 5500, deadline: 2025-12-31, made_at: 2025-01-10T12:00:00-05:00 }
+    expected:
+      - { call: 1, rule: 4, verdict: not_scorable, not_scorable_reason: no_price_data }
+
+  - name: 'rule 2: a target and a stance on the same index are scored separately'
+    note: >-
+      The buy (rule 1, on SPY: 520/500 - 1 = +4%) is neither closed nor reaffirmed by the bearish
+      target, and the later hold reaffirms the buy. The target: 5050 when made, target 4500 (down),
+      actual 5625 (up), wrong; miss = 1125 / 5625.
+    checked_by: ''
+    assets:
+      1: { type: etf, prices: { 2025-01-13: 500, 2025-02-13: 505, 2025-04-11: 490, 2026-01-13: 520 } }
+      10: { name: S&P 500, type: index, proxy: 1, prices: { 2025-01-13: 5000, 2025-02-13: 5050, 2025-12-31: 5625 } }
+    calls:
+      - { id: 1, asset: 10, type: stance, direction: bullish, made_at: 2025-01-10T12:00:00-05:00 }
+      - { id: 2, asset: 10, type: target, direction: bearish, target: 4500, deadline: 2025-12-31, made_at: 2025-02-12T12:00:00-05:00 }
+      - { id: 3, asset: 10, type: stance, direction: hold, made_at: 2025-04-01T12:00:00-04:00 }
+    expected:
+      - { call: 1, rule: 1, verdict: right,
+          entry_date: 2025-01-13, entry_price: 500, exit_date: 2026-01-13, exit_price: 520,
+          asset_return: 0.04, ret_1m: 0.01, ret_3m: -0.02 }
+      - { call: 2, rule: 2, verdict: wrong,
+          entry_date: 2025-02-13, entry_price: 5050, exit_date: 2025-12-31, exit_price: 5625, miss_pct: 0.2 }
+      - { call: 3, rule: 1, verdict: right,
+          entry_date: 2025-01-13, entry_price: 500, exit_date: 2026-01-13, exit_price: 520,
+          asset_return: 0.04, ret_1m: 0.01, ret_3m: -0.02 }
+
+  # ---------------------------------------------------------------- rule 3: claims
+  - name: 'rule 3: a true claim is right, a false one wrong, and an unresolved one open'
+    checked_by: ''
+    calls:
+      - { id: 1, type: claim, deadline: 2025-12-31, resolution: true, made_at: 2024-03-01T12:00:00-05:00 }
+      - { id: 2, type: claim, deadline: 2025-12-31, resolution: false, made_at: 2024-03-01T12:00:00-05:00 }
+      - { id: 3, type: claim, deadline: 2027-12-31, resolution: null, made_at: 2025-05-15T12:00:00-04:00 }
+    expected:
+      - { call: 1, rule: 3, verdict: right }
+      - { call: 2, rule: 3, verdict: wrong }
+      - { call: 3, rule: 3, verdict: open }
+
+  - name: 'rule 3: a moved deadline marks the original claim false and opens a new one'
+    note: >-
+      "Robotaxis by mid-2025" was pushed back to the end of 2026: the original claim is marked false,
+      and the new deadline is a new claim, still open.
+    checked_by: ''
+    calls:
+      - { id: 1, type: claim, deadline: 2025-06-30, resolution: false, made_at: 2024-06-03T12:00:00-04:00 }
+      - { id: 2, type: claim, deadline: 2026-12-31, made_at: 2025-05-15T12:00:00-04:00 }
+    expected:
+      - { call: 1, rule: 3, verdict: wrong }
+      - { call: 2, rule: 3, verdict: open }
+
+  # ---------------------------------------------------------------- rule 4: not scorable
+  - name: 'rule 4: vague, conditional and untestable calls keep their reason'
+    note: >-
+      "This stock could go either way" (vague), "8,000 by year end if the Fed cuts" (conditional) and
+      a claim with no deadline (untestable).
+    checked_by: ''
+    assets:
+      2: { type: stock }
+      10: { name: S&P 500, type: index, proxy: 1 }
+    calls:
+      - { id: 1, asset: 2, type: stance, made_at: 2025-01-10T12:00:00-05:00, not_scorable: vague }
+      - { id: 2, asset: 10, type: target, direction: bullish, target: 8000, deadline: 2025-12-31, made_at: 2025-01-10T12:00:00-05:00, not_scorable: conditional }
+      - { id: 3, type: claim, made_at: 2025-01-10T12:00:00-05:00, not_scorable: untestable }
+    expected:
+      - { call: 1, rule: 4, verdict: not_scorable, not_scorable_reason: vague }
+      - { call: 2, rule: 4, verdict: not_scorable, not_scorable_reason: conditional }
+      - { call: 3, rule: 4, verdict: not_scorable, not_scorable_reason: untestable }
