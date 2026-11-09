@@ -8,11 +8,13 @@ const DEFAULT_TIMEOUT_MS = 60_000;
 export type HttpOptions = HttpDeps & {
   headers?: Record<string, string>; // e.g. a User-Agent naming the project
   timeoutMs?: number; // per attempt, reading the body included
+  method?: 'GET' | 'POST'; // GET when omitted; a POST is retried too, so use it only for reads such as a search form
+  body?: string | URLSearchParams;
 };
 
 /**
- * GET with a few retries on 429, 5xx, network errors and timeouts; a 429 waits as long as its Retry-After
- * says (at most 60 s). Returns the body text; throws a clear error otherwise.
+ * GET (or a read-only POST) with a few retries on 429, 5xx, network errors and timeouts; a 429 waits as long as
+ * its Retry-After says (at most 60 s). Returns the body text; throws a clear error otherwise.
  */
 export function getText(label: string, url: string, what: string, opts: HttpOptions = {}): Promise<string> {
   return fetchWithRetries(label, url, what, opts, (res) => res.text());
@@ -41,7 +43,7 @@ async function fetchWithRetries<T>(
     const signal = AbortSignal.timeout(timeoutMs);
     let res: Response;
     try {
-      res = await fetchFn(url, { headers: opts.headers, signal });
+      res = await fetchFn(url, { method: opts.method, headers: opts.headers, body: opts.body, signal });
       if (res.ok) return await read(res);
     } catch (err) {
       lastError = signal.aborted

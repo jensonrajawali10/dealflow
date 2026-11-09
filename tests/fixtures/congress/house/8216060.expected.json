@@ -1,1 +1,6 @@
-{ "scanned": true, "trades": [], "amendsDocId": null }
+{
+  "scanned": true,
+  "amended": false,
+  "amendsDocId": null,
+  "trades": []
+}

@@ -1,10 +1,11 @@
 {
   "scanned": false,
+  "amended": false,
   "amendsDocId": null,
   "trades": [
     {
       "owner": "joint",
-      "assetName": "Bay Area Toll Auth Calif Toll Brdg 1.50% 04/01/2047",
+      "assetName": "Bay area Toll auth Calif Toll Brdg 1.50% 04/01/2047",
       "ticker": null,
       "assetTypeCode": null,
       "kind": "sale",
@@ -12,12 +13,13 @@
       "tradeDate": "2016-08-10",
       "notifiedDate": "2016-08-10",
       "amountRange": "$250,001 - $500,000",
-      "rowText": "JT Bay Area Toll Auth Calif Toll Brdg 1.50% 04/01/2047 S 08/10/2016 08/10/2016 $250,001 - $500,000",
+      "amended": false,
+      "rowText": "JT Bay area Toll auth Calif Toll Brdg 1.50% 04/01/2047 S 08/10/2016 08/10/2016 $250,001 - $500,000",
       "rowIndex": 0
     },
     {
       "owner": "joint",
-      "assetName": "Central Tex Regl mobility Auth Rev 5.0% 01/01/2027",
+      "assetName": "Central Tex Regl mobility auth Rev 5.0% 01/01/2027",
       "ticker": null,
       "assetTypeCode": null,
       "kind": "purchase",
@@ -25,12 +27,13 @@
       "tradeDate": "2016-08-08",
       "notifiedDate": "2016-08-08",
       "amountRange": "$250,001 - $500,000",
-      "rowText": "JT Central Tex Regl mobility Auth Rev 5.0% 01/01/2027 P 08/8/2016 08/8/2016 $250,001 - $500,000",
+      "amended": false,
+      "rowText": "JT Central Tex Regl mobility auth Rev 5.0% 01/01/2027 P 08/8/2016 08/8/2016 $250,001 - $500,000",
       "rowIndex": 1
     },
     {
       "owner": "joint",
-      "assetName": "Electro Rent Corporation (ELRC)",
+      "assetName": "Electro Rent Corporation (ElRC)",
       "ticker": "ELRC",
       "assetTypeCode": null,
       "kind": "sale",
@@ -38,7 +41,8 @@
       "tradeDate": "2016-08-11",
       "notifiedDate": "2016-08-11",
       "amountRange": "$50,001 - $100,000",
-      "rowText": "JT Electro Rent Corporation (ELRC) S 08/11/2016 08/11/2016 $50,001 - $100,000",
+      "amended": false,
+      "rowText": "JT Electro Rent Corporation (ElRC) S 08/11/2016 08/11/2016 $50,001 - $100,000",
       "rowIndex": 2
     },
     {
@@ -51,6 +55,7 @@
       "tradeDate": "2016-08-29",
       "notifiedDate": "2016-08-29",
       "amountRange": "$100,001 - $250,000",
+      "amended": false,
       "rowText": "SP Microsoft Corporation (MSFT) P 08/29/2016 08/29/2016 $100,001 - $250,000",
       "rowIndex": 3
     },
@@ -64,6 +69,7 @@
       "tradeDate": "2016-08-31",
       "notifiedDate": "2016-08-31",
       "amountRange": "$250,001 - $500,000",
+      "amended": false,
       "rowText": "SP Microsoft Corporation (MSFT) P 08/31/2016 08/31/2016 $250,001 - $500,000",
       "rowIndex": 4
     }

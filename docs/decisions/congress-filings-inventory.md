@@ -1,0 +1,129 @@
+# Congress filings inventory (House half)
+
+Date: 2026-11-10. Script: `npx tsx scripts/congress-inventory.ts` (re-runnable; caches the public files in the git-ignored `.cache/congress/`, always fetches the current year's lists again, and `--refresh` fetches every year's lists again).
+Source: House Clerk public files and search (`disclosures-clerk.house.gov`), at most about 1 request per second, User-Agent `dealflow-research/0.1`.
+
+## Senate: pending the owner's OK to accept the eFD agreement
+
+The Senate eFD site requires accepting a legal agreement on how the reports may be used. Only the owner can accept it, and he has not. No request has been made to `efdsearch.senate.gov` and no code submits that agreement. The Senate columns below say "pending", and so does the Senate share of the Plan 3 review load.
+
+## How to list the House PTRs (for Task 3's `listHouseFilings`)
+
+Two public lists exist. Neither is complete on its own.
+
+1. **Yearly ZIP index.** `GET https://disclosures-clerk.house.gov/public_disc/financial-pdfs/{YEAR}FD.zip` holds `{YEAR}FD.xml`. PTRs are the `<Member>` entries with `<FilingType>P</FilingType>`, each with `DocID`, `Last`, `First`, `StateDst` and `FilingDate`. `{YEAR}` is the filing year the Clerk assigns, so a PTR filed in January can sit in the previous year's index.
+2. **Clerk search.** `POST https://disclosures-clerk.house.gov/FinancialDisclosure/ViewMemberSearchResult` with the form body `FilingYear={YEAR}` (`application/x-www-form-urlencoded`; no token or cookie needed; a GET answers 405). It returns an HTML table of every member filing of that year with four columns: Name (a link to the PDF), Office, Filing Year and Filing.
+   - PTRs are the rows whose Filing is `PTR Original` or `PTR Amendment`, linking to `public_disc/ptr-pdfs/{YEAR}/{DocID}.pdf`. Skip `PTR Waiver` rows: they link to `financial-pdfs/` and hold no transactions.
+   - The table has **no filing date**.
+   - Names look like `BENISHEK, HON. DAN` (2012-2013) or `Andrews, Mr.. Robert E.` (2014 on). Office is `MI01` or `Former Member (NJ01)`.
+
+What each list holds (run of 2026-11-10):
+
+| Filing year | ZIP index PTRs | Search PTRs | Merged by DocID |
+|---|---|---|---|
+| 2012 | 0 | 197 (190 original, 7 amendments) | 197 |
+| 2013 | 8, all filed in 2014 | 786 (713 original, 73 amendments) | 786 |
+| 2014 | 0: the ZIP is truncated (11 filings of any type) | 708 | 708 |
+| 2015 to 2025 | the same DocIDs as the search, plus one only in the ZIP in each of 2022, 2023 and 2025 (8218652, 8219483, 20029046) | | |
+| 2026 | 457 | 460: three are not in the ZIP yet | 460 |
+
+So `listHouseFilings` must use the search for 2012 to 2014. Merging both lists for every year costs one request per year more and also picks up the newest filings. Where the filing date comes from:
+- the ZIP, when the DocID is in it;
+- for an electronic PTR missing from the ZIP (the 285 of 2014, and new filings), the PDF's last line `Digitally Signed: <name> , MM/DD/YYYY`. It equals the ZIP's `FilingDate` in all 309 electronic PTRs compared;
+- for a scanned PTR missing from the ZIP (all of 2012 and 2013, 423 of 2014), only the image shows it, so Plan 3 reads it.
+
+The 80 amendments of 2012-2013 are separate scanned filings. Only the search's `PTR Amendment` label marks them, because `parseHousePtr` gets no text from a scan.
+
+## Scanned filings: the DocID rule
+
+`isPaperDocId` (`src/congress/docid.ts`): an electronic filing has an 8-digit DocID starting with `2` (from 20000022 in 2014). Every other DocID is a paper filing that the Clerk posts as a scanned image with no text layer: the 7-digit IDs starting with 8 or 9, and the 7-digit `2000xxx` IDs that all 2012-2013 PTRs have.
+
+Evidence: the script samples 20 PDFs per year, evenly spaced through the merged list. **300 sampled (105 paper, 195 electronic), 0 misses**: every paper PDF had under 200 characters of text (image only) and every electronic one had text. Each year's sample held paper filings except 2025 (0 of 20). So the importer can make the `unparsed_filing` draft from the DocID alone, without downloading the PDF.
+
+## House table
+
+"House PTRs" is both lists merged by DocID. "Paper DocIDs (exact)" counts the whole list with the DocID rule; the sample column is the check on that rule.
+
+| Year | House PTRs | Paper DocIDs (exact) | Scanned share | Sample: scanned | Senate electronic | Senate paper |
+|---|---|---|---|---|---|---|
+| 2012 | 197 | 197 | 100% | 20 of 20 | pending | pending |
+| 2013 | 786 | 786 | 100% | 20 of 20 | pending | pending |
+| 2014 | 708 | 423 | 59.7% | 12 of 20 | pending | pending |
+| 2015 | 728 | 338 | 46.4% | 8 of 20 | pending | pending |
+| 2016 | 765 | 315 | 41.2% | 9 of 20 | pending | pending |
+| 2017 | 801 | 295 | 36.8% | 7 of 20 | pending | pending |
+| 2018 | 830 | 297 | 35.8% | 6 of 20 | pending | pending |
+| 2019 | 683 | 163 | 23.9% | 5 of 20 | pending | pending |
+| 2020 | 733 | 136 | 18.6% | 5 of 20 | pending | pending |
+| 2021 | 680 | 115 | 16.9% | 2 of 20 | pending | pending |
+| 2022 | 624 | 119 | 19.1% | 3 of 20 | pending | pending |
+| 2023 | 460 | 72 | 15.7% | 3 of 20 | pending | pending |
+| 2024 | 451 | 57 | 12.6% | 3 of 20 | pending | pending |
+| 2025 | 515 | 66 | 12.8% | 0 of 20 | pending | pending |
+| 2026 (to 10 Nov) | 460 | 57 | 12.4% | 2 of 20 | pending | pending |
+| **Total** | **9,421** | **3,436** | **36.5%** | 105 of 300 | pending | pending |
+
+## Plan 3 review load (for the founder)
+
+- **House: 3,436 scanned filings** out of 9,421 periodic transaction reports. They become `unparsed_filing` drafts in Plan 2 and wait for Plan 3's reading step plus a human check.
+- 2012 to 2014 hold 1,406 of them: every one of the 983 PTRs of 2012-2013, and 423 of 2014's 708. 2015 to 2018 add 1,245. Since 2024 the paper share has stayed flat at 12.4-12.8% (57 in 2024, 66 in 2025, 57 in 2026 to 10 Nov).
+- So before 2015 the House import yields mostly drafts, and few scored calls until Plan 3 reads them.
+- Rows per scanned filing were not measured, so the number of rows to read is unknown.
+- Senate share: pending.
+
+## PDF text layouts (Task 3 must parse three)
+
+Every electronic PTR has the columns ID, Owner, Asset, Transaction Type, Date, Notification Date and Amount. The text layer comes in three layouts, by filing date (287 electronic PTRs from 2014 to 2026 examined):
+
+| Layout | Filed | Fixtures | Text layer |
+|---|---|---|---|
+| A | Jan 2014 to early Apr 2018 | 20005825, 20007120 | No asset-type codes and no Cap. Gains column. A small-caps font changes letter case in the text layer: labels (`F IlINg S TaTuS : New`), tickers (`(ElRC)`), owner and type codes (`sP`, `s`), names (`Bay area Toll auth`). The day is often not zero-padded (`08/8/2016`). |
+| B | late Apr 2018 to early Mar 2022 | 20012572 | Adds `[XX]` asset-type codes, often case-damaged (`[sT]`, `[Cs]`, `[gs]`), and the Cap. Gains > $200? column: each row has the checkbox glyph letters `g f e d c` (plus `b` when ticked) in that column, a few points below the row's first line. Same small-caps damage as A, the status value included (`: amended` in 20009370). Dates zero-padded. |
+| C | from Apr 2022 | 20025207, 20023441 | Small-caps labels come out as their first letter followed by NUL characters: `F\0\0\0\0\0 S\0\0\0\0\0: New` (Filing Status), `S\0\0\0\0\0\0\0\0\0 O\0:` (Subholding Of), `D\0\0\0\0\0\0\0\0\0\0:` (Description), `C\0\0\0\0\0\0\0:` (Comments), `L\0\0\0\0\0\0\0:` (Location). Row text keeps its real case. The Cap. Gains checkbox is a drawing, not text. |
+
+True of all three:
+- Asset names wrap over two or three lines. The `[XX]` code can sit alone on the last line, and the amount can wrap too (`$15,001 -` / `$50,000`).
+- Wrapped lines can hold dates (`10/10/2079 Dtd 10/10/2019` in a bond name in 20012572), so a row starts only where the Date column holds a date. Both dates can be one text item (`08/29/2016 08/29/2016`).
+- At a page break the header repeats, and the previous row's Subholding or Description line can continue under it (pages 2 and 3 of 20012572).
+- Type is `P`, `S`, `S (partial)` or `E` (exchange). Owner is `SP`, `JT`, `DC` or blank (the filer: `self`).
+- Options: in layouts B and C, `[OP]` plus a Description such as `Call options; Strike price $225; Expires 06/20/2025` or `13 SPY Puts strike price $440 expire 1/19/2024`. In layout A there is no code: an option shows only in the asset name, as in `S&P 500 DEC 16 1900 PUT` (20006034). The word alone proves nothing: bond names contain `CALL MAKE WHOLE` (20025891).
+- Not seen in the fixtures: an exact amount instead of a range (`$465.75`, 20016432), `Spouse/DC Over $1,000,000` (20005873), and a parenthesis that is no ticker (`i(X) Net Zero PLC [OI]`, 20020973). The ticker is the parenthesized group that ends the asset name (but see the CUSIP case under Fixtures).
+
+## Findings that change the plan
+
+1. **Coverage starts in 2012, but through the search.** The yearly ZIPs miss 2012-2014 (above). Before 2015 most filings are scans.
+2. **Scanned filings are known from the DocID alone** (the rule above).
+3. **Amended filings carry no original DocID.** An amended row says `Filing Status: Amended` (the value can be lowercase in layout B) and shows a 10-digit row ID in the ID column (`2000018248`), but nothing names the original filing. So `amendsDocId` is null for every House PTR, and ruling R2-3 (match existing calls by asset, trade date, kind and owner) is the only way to apply an amendment; ruling R2-8 adds the per-row and per-filing `amended` flags. Amended examples: 20007120 (2017, fixture), 20009370 (2018), 20025257 (2024), 20030594 (2025), 20035042 (2026), 20005873 (2016, two bond rows).
+4. **Owner codes:** `SP` spouse, `JT` joint, `DC` dependent child, blank is the filer (`self`).
+5. **Options:** `[OP]` with the side in the Description; P or S in the type column buys or sells the option.
+
+## Fixtures (`tests/fixtures/congress/house/`)
+
+| File | Filed | Layout | Why |
+|---|---|---|---|
+| `20005825.pdf` | 2016 | A | Joint and spouse rows; two bonds with no ticker or code; day not zero-padded; case-damaged text (`(ElRC)`) |
+| `20007120.pdf` | 2017 | A | Amended row with a row ID; an exchange (`E`); blank owner |
+| `20012572.pdf` | 2019 | B | 15 rows over 3 pages, blank owner; `(BRK.B)`; case-damaged tickers and codes (`(sCHW) [sT]`, `[Cs]`, `[gs]`); bonds with no ticker and dates inside the name; codes alone on a line; Subholding and Description lines continued after page breaks |
+| `20023441.pdf` | 2023 | C | Blank owner; a put bought and a put sold (`[OP]` on SPY); a name over three lines |
+| `20025207.pdf` | 2024 | C | 32 rows over 4 pages, joint owner; 2 bought and 2 sold call options; partial sales; 7-figure option amounts that wrap |
+| `8216060.pdf` | 2013 | scan | Paper filing (one rotated page, no text layer): `scanned: true`, no trades |
+
+Cases with no real example in the fixtures:
+- **DC (dependent child).** Real PTRs have it (20002776 in layout A, also with `(BRK.B)`; 20010021 in B; 20027975 in C), but the three new slots went to an amended filing, layout B and puts. `DC` maps like `SP` and `JT`.
+- **ETF without a ticker.** Seen only in a 9-page filing, too long to fill by hand: 20017260 (2020, layout B) lists `IShares MSCI EM ESg Optimized [OT]` and `IShares Trust MSCI EAFE ESg Optimized [OT]`, with no ticker and the Description `ETF`. None of the 287 electronic PTRs examined used the `[EF]` code; the other ETFs carried a ticker, sometimes wrapped onto the next line (`(VdC) [ST]` in 20012439).
+- **CUSIP where the ticker goes.** Treasury notes in 2026 filings end the asset name with their CUSIP in parentheses: `US Treasury Note 3.5% DUE 1/31/30 (91282CGJ4) [GS]` (20034315, a one-row filing; also 20033945, 20034133, 20034473, 20034740). Elsewhere CUSIPs appear only in Description lines (20009556, 20011020, 20025891). A parser that takes the final parenthesized group as the ticker would return `91282CGJ4` here. Task 3 should treat a group that is not ticker-shaped (letters, optionally a dot and a class letter) as no ticker; 20034315 is a one-row example to test that on.
+
+Each `{DocID}.expected.json` is the exact `ParsedFiling` that `parseHousePtr` must return: `{ scanned, amended, amendsDocId, trades[] }`, with `amended` on each trade too (ruling R2-8; the filing is amended when any row is) and `amendsDocId` always null. The rules:
+- `assetName` and `rowText` are the text layer's content with whitespace collapsed and case not repaired (ruling R2-11).
+  - `assetName` is the Asset column's text over all its lines, without the `[XX]` code.
+  - `rowText` is the owner code, the Asset column's text with its code, the type, both dates and the amount, in that order, each as in the text layer, joined by single spaces. It leaves out the ID and Cap. Gains columns and the Filing Status, Subholding, Description, Comments and Location lines. An `[OP]` row's `rowText` ends with its Description text (ruling R2-9).
+- Scored fields are normalized:
+  - `ticker` is the parenthesized group ending the asset name, uppercased (`(sCHW)` gives `SCHW`; `(BRK.B)` keeps its dot), or null;
+  - `assetTypeCode` is uppercased (`[sT]` gives `ST`), null in layout A;
+  - dates are `YYYY-MM-DD`;
+  - `owner` maps `SP`, `JT`, `DC`, blank to spouse, joint, dependent, self;
+  - `kind` maps `P`, `S`, `S (partial)`, `E` to purchase, sale, partial_sale, exchange;
+  - `option`, for `[OP]` rows, takes the side (call or put) from the Description and the action from the type (P buy, S sell).
+- `amountRange` is the Amount column's text, whitespace collapsed. `rowIndex` counts rows in PDF order from 0.
+
+Every fixture was checked against its rendered pages, and field by field against a separate reading of the text layer. Descriptions are free text, so a future option row's Description can contain a period, such as `Exp. 11/16/18` in 20010719; Task 5's 2-sentence excerpt check should expect that.

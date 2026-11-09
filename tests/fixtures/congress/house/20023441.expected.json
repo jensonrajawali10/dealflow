@@ -1,0 +1,69 @@
+{
+  "scanned": false,
+  "amended": false,
+  "amendsDocId": null,
+  "trades": [
+    {
+      "owner": "self",
+      "assetName": "Energy Transfer LP Common Units (ET)",
+      "ticker": "ET",
+      "assetTypeCode": "ST",
+      "kind": "sale",
+      "option": null,
+      "tradeDate": "2023-08-04",
+      "notifiedDate": "2023-08-07",
+      "amountRange": "$250,001 - $500,000",
+      "amended": false,
+      "rowText": "Energy Transfer LP Common Units (ET) [ST] S 08/04/2023 08/07/2023 $250,001 - $500,000",
+      "rowIndex": 0
+    },
+    {
+      "owner": "self",
+      "assetName": "NGL ENERGY PARTNERS LP Common Units representing Limited Partner Interests (NGL)",
+      "ticker": "NGL",
+      "assetTypeCode": "ST",
+      "kind": "purchase",
+      "option": null,
+      "tradeDate": "2023-08-04",
+      "notifiedDate": "2023-08-07",
+      "amountRange": "$250,001 - $500,000",
+      "amended": false,
+      "rowText": "NGL ENERGY PARTNERS LP Common Units representing Limited Partner Interests (NGL) [ST] P 08/04/2023 08/07/2023 $250,001 - $500,000",
+      "rowIndex": 1
+    },
+    {
+      "owner": "self",
+      "assetName": "SPDR S&P 500 (SPY)",
+      "ticker": "SPY",
+      "assetTypeCode": "OP",
+      "kind": "sale",
+      "option": {
+        "side": "put",
+        "action": "sell"
+      },
+      "tradeDate": "2023-08-04",
+      "notifiedDate": "2023-08-07",
+      "amountRange": "$15,001 - $50,000",
+      "amended": false,
+      "rowText": "SPDR S&P 500 (SPY) [OP] S 08/04/2023 08/07/2023 $15,001 - $50,000 sell of Jan 24 SPY 440 put",
+      "rowIndex": 2
+    },
+    {
+      "owner": "self",
+      "assetName": "SPDR S&P 500 (SPY)",
+      "ticker": "SPY",
+      "assetTypeCode": "OP",
+      "kind": "purchase",
+      "option": {
+        "side": "put",
+        "action": "buy"
+      },
+      "tradeDate": "2023-07-11",
+      "notifiedDate": "2023-08-04",
+      "amountRange": "$15,001 - $50,000",
+      "amended": false,
+      "rowText": "SPDR S&P 500 (SPY) [OP] P 07/11/2023 08/04/2023 $15,001 - $50,000 13 SPY Puts strike price $440 expire 1/19/2024",
+      "rowIndex": 3
+    }
+  ]
+}

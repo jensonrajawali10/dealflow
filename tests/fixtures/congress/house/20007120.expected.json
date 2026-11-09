@@ -1,0 +1,21 @@
+{
+  "scanned": false,
+  "amended": true,
+  "amendsDocId": null,
+  "trades": [
+    {
+      "owner": "self",
+      "assetName": "Time Warner Cable Inc (TWC)",
+      "ticker": "TWC",
+      "assetTypeCode": null,
+      "kind": "exchange",
+      "option": null,
+      "tradeDate": "2016-05-20",
+      "notifiedDate": "2016-06-07",
+      "amountRange": "$1,001 - $15,000",
+      "amended": true,
+      "rowText": "Time Warner Cable Inc (TWC) E 05/20/2016 06/7/2016 $1,001 - $15,000",
+      "rowIndex": 0
+    }
+  ]
+}

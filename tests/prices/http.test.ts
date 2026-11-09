@@ -58,3 +58,17 @@ test('getBytes returns the body as bytes', async () => {
   const fetchFn = vi.fn<typeof fetch>(async () => new Response(zipMagic));
   expect(await getBytes('Test', url, 'file', { fetchFn, sleep: noSleep })).toEqual(zipMagic);
 });
+
+test('getText can POST a form, such as a search, and retries it like a GET', async () => {
+  const fetchFn = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response('busy', { status: 503 }))
+    .mockResolvedValueOnce(new Response('results'));
+  const body = new URLSearchParams({ FilingYear: '2014' });
+  expect(await getText('Test', url, 'search', { fetchFn, sleep: noSleep, method: 'POST', body })).toBe('results');
+  expect(fetchFn).toHaveBeenCalledTimes(2);
+  for (const [, init] of fetchFn.mock.calls) {
+    expect(init?.method).toBe('POST');
+    expect(String(init?.body)).toBe('FilingYear=2014');
+  }
+});
