@@ -770,3 +770,436 @@
       address: 555 Dirksen Senate Office Building Washington DC 20510
       office: 555 Dirksen Senate Office Building
       phone: 202-224-4843
+- id:
+    bioguide: T000278
+    lis: S412
+    fec:
+      - S0AL00230
+    opensecrets: N00044434
+    govtrack: 456796
+    wikidata: Q7819948
+    wikipedia: Tommy Tuberville
+    google_entity_id: kg:/m/04tmr4
+    votesmart: 188306
+    ballotpedia: Tommy Tuberville
+    pictorial: 13365
+  name:
+    first: Tommy
+    middle: Hawley
+    last: Tuberville
+    official_full: Tommy Tuberville
+  bio:
+    gender: M
+    birthday: 1954-09-18
+  terms:
+    - type: sen
+      start: 2021-01-03
+      end: 2027-01-03
+      state: AL
+      class: 2
+      state_rank: senior
+      party: Republican
+      url: https://www.tuberville.senate.gov
+      contact_form: https://www.tuberville.senate.gov/contact/contact-form/
+      address: 455 Russell Senate Office Building Washington DC 20510
+      office: 455 Russell Senate Office Building
+      phone: 202-224-4124
+      fax: 202-225-0562
+- id:
+    bioguide: S001217
+    lis: S404
+    fec:
+      - S8FL00273
+    govtrack: 412838
+    opensecrets: N00043290
+    wikipedia: Rick Scott
+    wikidata: Q439729
+    ballotpedia: Rick Scott
+    google_entity_id: kg:/m/0btx2g
+    votesmart: 124204
+    icpsr: 41903
+    pictorial: 13391
+  name:
+    first: Rick
+    last: Scott
+    official_full: Rick Scott
+  bio:
+    gender: M
+    birthday: 1952-12-01
+  terms:
+    - type: sen
+      start: 2019-01-08
+      end: 2025-01-03
+      state: FL
+      class: 1
+      party: Republican
+      state_rank: junior
+      url: https://www.rickscott.senate.gov
+      address: 110 Hart Senate Office Building Washington DC 20510
+      office: 110 Hart Senate Office Building
+      phone: 202-224-5274
+      contact_form: https://www.rickscott.senate.gov/contact/contact
+    - type: sen
+      start: 2025-01-03
+      end: 2031-01-03
+      state: FL
+      class: 1
+      state_rank: senior
+      party: Republican
+      url: https://www.rickscott.senate.gov
+      contact_form: https://www.rickscott.senate.gov/contact/contact
+      address: 110 Hart Senate Office Building Washington DC 20510
+      office: 110 Hart Senate Office Building
+      phone: 202-224-5274
+      fax: 202-228-4535
+- id:
+    bioguide: S001184
+    thomas: "02056"
+    lis: S365
+    govtrack: 412471
+    opensecrets: N00031782
+    votesmart: 11940
+    fec:
+      - H0SC01279
+      - S4SC00240
+    cspan: 623506
+    wikipedia: Tim Scott
+    ballotpedia: Tim Scott
+    maplight: 1476
+    icpsr: 21173
+    house_history: 22623
+    wikidata: Q561315
+    google_entity_id: kg:/m/0c407g6
+    pictorial: 13390
+  name:
+    first: Tim
+    last: Scott
+    official_full: Tim Scott
+  bio:
+    birthday: 1965-09-19
+    gender: M
+  leadership_roles:
+    - title: Senate Republican Committee Chair
+      chamber: senate
+      start: 2025-01-03
+  terms:
+    - type: rep
+      start: 2011-01-05
+      end: 2013-01-02
+      state: SC
+      district: 1
+      party: Republican
+      url: http://timscott.house.gov/
+      address: 1117 Longworth HOB; Washington DC 20515-4001
+      phone: 202-225-3176
+      fax: 202-225-3407
+      office: 1117 Longworth House Office Building
+    - type: sen
+      start: 2013-01-03
+      end: 2015-01-03
+      state: SC
+      party: Republican
+      class: 3
+      url: http://www.scott.senate.gov
+      address: 167 Russell Senate Office Building Washington DC 20510
+      phone: 202-224-6121
+      fax: 202-225-3407
+      office: 167 Russell Senate Office Building
+      state_rank: junior
+      contact_form: http://www.scott.senate.gov/contact/email-me
+      rss_url: http://www.scott.senate.gov/rss.xml
+      how: appointment
+    - type: sen
+      start: 2015-01-06
+      end: 2017-01-03
+      state: SC
+      party: Republican
+      class: 3
+      url: https://www.scott.senate.gov
+      address: 520 Hart Senate Office Building Washington DC 20510
+      phone: 202-224-6121
+      fax: 202-225-3407
+      office: 520 Hart Senate Office Building
+      state_rank: junior
+      contact_form: http://www.scott.senate.gov/contact/email-me
+      rss_url: http://www.scott.senate.gov/rss.xml
+    - type: sen
+      start: 2017-01-03
+      end: 2023-01-03
+      state: SC
+      class: 3
+      state_rank: junior
+      party: Republican
+      url: https://www.scott.senate.gov
+      rss_url: http://www.scott.senate.gov/rss.xml
+      address: 104 Hart Senate Office Building Washington DC 20510
+      office: 104 Hart Senate Office Building
+      phone: 202-224-6121
+      contact_form: https://www.scott.senate.gov/contact/email-me
+      fax: 202-225-3407
+    - type: sen
+      start: 2023-01-03
+      end: 2029-01-03
+      state: SC
+      class: 3
+      state_rank: senior
+      party: Republican
+      url: https://www.scott.senate.gov
+      rss_url: http://www.scott.senate.gov/rss.xml
+      contact_form: https://www.scott.senate.gov/contact/email-me
+      address: 104 Hart Senate Office Building Washington DC 20510
+      office: 104 Hart Senate Office Building
+      phone: 202-224-6121
+- id:
+    bioguide: B001261
+    thomas: "01881"
+    lis: S317
+    govtrack: 412251
+    opensecrets: N00006236
+    votesmart: 52662
+    fec:
+      - S6WY00068
+    cspan: 1024777
+    wikipedia: John Barrasso
+    ballotpedia: John Barrasso
+    maplight: 732
+    icpsr: 40707
+    wikidata: Q720521
+    google_entity_id: kg:/m/02rsm32
+    pictorial: 13410
+  name:
+    first: John
+    middle: A.
+    last: Barrasso
+    official_full: John Barrasso
+  bio:
+    birthday: 1952-07-21
+    gender: M
+  leadership_roles:
+    - title: Senate Republican Conference Chair
+      chamber: senate
+      start: 2019-01-03
+      end: 2021-01-03
+    - title: Senate Republican Conference Chair
+      chamber: senate
+      start: 2021-01-03
+      end: 2023-01-03
+    - title: Senate Republican Conference Chair
+      chamber: senate
+      start: 2023-01-03
+      end: 2025-01-03
+    - title: Senate Majority Whip
+      chamber: senate
+      start: 2025-01-03
+  terms:
+    - type: sen
+      start: 2007-06-25
+      end: 2013-01-03
+      state: WY
+      class: 1
+      party: Republican
+      url: http://barrasso.senate.gov
+      address: 307 DIRKSEN SENATE OFFICE BUILDING WASHINGTON DC 20510
+      phone: 202-224-6441
+      fax: 202-224-1724
+      contact_form: http://www.barrasso.senate.gov/public/index.cfm?FuseAction=ContactUs.ContactForm
+      office: 307 Dirksen Senate Office Building
+      how: appointment
+    - type: sen
+      start: 2013-01-03
+      end: 2019-01-03
+      state: WY
+      party: Republican
+      class: 1
+      url: https://www.barrasso.senate.gov
+      address: 307 Dirksen Senate Office Building Washington DC 20510
+      phone: 202-224-6441
+      fax: 202-224-1724
+      contact_form: https://www.barrasso.senate.gov/public/index.cfm/contact-form
+      office: 307 Dirksen Senate Office Building
+      state_rank: junior
+      rss_url: http://www.barrasso.senate.gov/public/index.cfm?FuseAction=Rss.Feed
+    - type: sen
+      start: 2019-01-03
+      end: 2025-01-03
+      state: WY
+      class: 1
+      party: Republican
+      state_rank: senior
+      url: https://www.barrasso.senate.gov
+      rss_url: http://www.barrasso.senate.gov/public/index.cfm?FuseAction=Rss.Feed
+      contact_form: https://www.barrasso.senate.gov/public/index.cfm/contact-form
+      address: 307 Dirksen Senate Office Building Washington DC 20510
+      office: 307 Dirksen Senate Office Building
+      phone: 202-224-6441
+    - type: sen
+      start: 2025-01-03
+      end: 2031-01-03
+      state: WY
+      class: 1
+      state_rank: senior
+      party: Republican
+      url: https://www.barrasso.senate.gov
+      rss_url: http://www.barrasso.senate.gov/public/index.cfm?FuseAction=Rss.Feed
+      contact_form: https://www.barrasso.senate.gov/public/index.cfm/contact-form
+      address: 307 Dirksen Senate Office Building Washington DC 20510
+      office: 307 Dirksen Senate Office Building
+      phone: 202-224-6441
+- id:
+    bioguide: H001079
+    lis: S395
+    govtrack: 412743
+    votesmart: 20784
+    fec:
+      - S8MS00261
+    cspan: 113208
+    wikipedia: Cindy Hyde-Smith
+    ballotpedia: Cindy Hyde-Smith
+    wikidata: Q5120540
+    icpsr: 41707
+    google_entity_id: kg:/m/03wc2px
+    opensecrets: N00043298
+    pictorial: 13424
+  name:
+    first: Cindy
+    last: Hyde-Smith
+    official_full: Cindy Hyde-Smith
+  bio:
+    gender: F
+    birthday: 1959-05-10
+  terms:
+    - type: sen
+      start: 2018-04-09
+      end: 2018-11-27
+      how: appointment
+      end-type: special-election
+      state: MS
+      class: 2
+      party: Republican
+      state_rank: junior
+      url: https://www.hydesmith.senate.gov
+      contact_form: https://www.hydesmith.senate.gov/content/contact-senator
+      address: G12 Dirksen Senate Office Building Washington DC 20510
+      office: G12 Dirksen Senate Office Building
+      phone: 202-224-5054
+    - type: sen
+      start: 2018-11-28
+      end: 2021-01-03
+      state: MS
+      class: 2
+      party: Republican
+      state_rank: junior
+      url: https://www.hydesmith.senate.gov
+      contact_form: https://www.hydesmith.senate.gov/content/contact-senator
+      address: 702 Hart Senate Office Building Washington DC 20510
+      office: 702 Hart Senate Office Building
+      phone: 202-224-5054
+    - type: sen
+      start: 2021-01-03
+      end: 2027-01-03
+      state: MS
+      class: 2
+      state_rank: junior
+      party: Republican
+      url: https://www.hydesmith.senate.gov
+      contact_form: https://www.hydesmith.senate.gov/contact-senator
+      address: 528 Hart Senate Office Building Washington DC 20510
+      office: 528 Hart Senate Office Building
+      phone: 202-224-5054
+- id:
+    bioguide: C001113
+    fec:
+      - S6NV00200
+    govtrack: 412681
+    votesmart: 69579
+    wikipedia: Catherine Cortez Masto
+    ballotpedia: Catherine Cortez Masto
+    lis: S385
+    wikidata: Q5052604
+    google_entity_id: kg:/m/02rtp9t
+    opensecrets: N00037161
+    maplight: 2193
+    cspan: 105698
+    icpsr: 41700
+    pictorial: 13404
+  name:
+    first: Catherine
+    last: Cortez Masto
+    official_full: Catherine Cortez Masto
+  bio:
+    gender: F
+    birthday: 1964-03-29
+  leadership_roles:
+    - title: Senate Democratic Outreach Vice Chair
+      chamber: senate
+      start: 2023-01-03
+      end: 2025-01-03
+    - title: Senate Democratic Outreach Vice Chair
+      chamber: senate
+      start: 2025-01-03
+  terms:
+    - type: sen
+      start: 2017-01-03
+      end: 2023-01-03
+      state: NV
+      class: 3
+      state_rank: senior
+      party: Democrat
+      address: 313 Hart Senate Office Building Washington DC 20510
+      office: 313 Hart Senate Office Building
+      phone: 202-224-3542
+      url: https://www.cortezmasto.senate.gov
+      contact_form: https://www.cortezmasto.senate.gov/contact
+    - type: sen
+      start: 2023-01-03
+      end: 2029-01-03
+      state: NV
+      class: 3
+      state_rank: senior
+      party: Democrat
+      url: https://www.cortezmasto.senate.gov
+      contact_form: https://www.cortezmasto.senate.gov/contact
+      address: 309 Hart Senate Office Building Washington DC 20510
+      office: 309 Hart Senate Office Building
+      phone: 202-224-3542
+- id:
+    bioguide: P000619
+    fec:
+      - H2AK01158
+    govtrack: 456870
+    opensecrets: N00050780
+    wikipedia: Mary Peltola
+    wikidata: Q13562231
+    ballotpedia: Mary Peltola
+    votesmart: 207620
+    pictorial: 12893
+    google_entity_id: kg:/g/11f0zfl888
+  name:
+    first: Mary
+    middle: Sattler
+    last: Peltola
+    official_full: Mary Sattler Peltola
+  bio:
+    gender: F
+    birthday: 1973-08-31
+  terms:
+    - type: rep
+      start: 2022-09-13
+      end: 2023-01-03
+      state: AK
+      district: 0
+      party: Democrat
+      url: https://peltola.house.gov
+      address: 2314 Rayburn House Office Building Washington DC 20515-0200
+      office: 2314 Rayburn House Office Building
+      phone: 202-225-5765
+    - type: rep
+      start: 2023-01-03
+      end: 2025-01-03
+      state: AK
+      district: 0
+      party: Democrat
+      url: https://peltola.house.gov
+      address: 153 Cannon House Office Building Washington DC 20515-0200
+      office: 153 Cannon House Office Building
+      phone: 202-225-5765

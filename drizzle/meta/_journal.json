@@ -36,6 +36,13 @@
       "when": 1794288187514,
       "tag": "0004_congress_members",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1794288281969,
+      "tag": "0005_member_names",
+      "breakpoints": true
     }
   ]
 }

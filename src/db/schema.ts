@@ -36,6 +36,16 @@ export type MemberTerm = {
   end: string;
 };
 
+/** Name parts from the congress-legislators files. */
+export type MemberNames = {
+  first: string;
+  middle?: string;
+  last: string;
+  suffix?: string;
+  nickname?: string;
+  officialFull?: string;
+};
+
 export const person = pgTable('person', {
   id: serial('id').primaryKey(),
   slug: text('slug').notNull().unique(),
@@ -45,6 +55,7 @@ export const person = pgTable('person', {
   organization: text('organization'),
   bioguideId: text('bioguide_id').unique(), // members of Congress
   terms: jsonb('terms').$type<MemberTerm[]>(),
+  names: jsonb('names').$type<MemberNames>(), // members of Congress
 });
 
 export const asset = pgTable('asset', {

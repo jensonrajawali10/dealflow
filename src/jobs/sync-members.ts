@@ -1,30 +1,19 @@
 import { getDb } from '../db/client';
 import { syncMembers } from '../congress/members';
+import { getText } from '../prices/providers/http';
 
 const BASE = 'https://unitedstates.github.io/congress-legislators';
 const FILES = ['legislators-current.yaml', 'legislators-historical.yaml'];
 const USER_AGENT = 'dealflow-research/0.1';
 
-async function download(url: string): Promise<string> {
-  for (let attempt = 0; ; attempt++) {
-    const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT } });
-    if (res.ok) return res.text();
-    if ((res.status === 429 || res.status >= 500) && attempt < 4) {
-      await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
-      continue;
-    }
-    throw new Error(`${url} returned ${res.status}`);
-  }
-}
-
 async function main() {
   const texts: string[] = [];
   for (const file of FILES) {
-    texts.push(await download(`${BASE}/${file}`));
-    await new Promise((r) => setTimeout(r, 1000)); // at most about 1 request per second
+    if (texts.length > 0) await new Promise((r) => setTimeout(r, 1000)); // at most about 1 request per second
+    texts.push(await getText('congress-legislators', `${BASE}/${file}`, file, { headers: { 'User-Agent': USER_AGENT } }));
   }
-  const { upserted } = await syncMembers(getDb(), texts);
-  console.log(`Upserted ${upserted} members of Congress`);
+  const { upserted, skipped } = await syncMembers(getDb(), texts);
+  console.log(`Upserted ${upserted} members of Congress; skipped ${skipped} unreadable entries`);
 }
 
 main()
