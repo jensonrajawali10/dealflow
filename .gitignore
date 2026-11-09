@@ -1,0 +1,31 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# local notes and agent scratch
+HANDOFF.md
+.superpowers/
+
+# local databases
+.pglite*/
+*.pglite
+
+# dependencies and builds
+node_modules/
+.next/
+out/
+build/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# test output
+test-results/
+playwright-report/
+blob-report/
+
+# misc
+.DS_Store
+*.log
+.vercel
