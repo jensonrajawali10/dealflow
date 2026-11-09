@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# One run at a time: a manual run waits for the daily one instead of doubling the request rate.
+concurrency:
+  group: link-check
+  cancel-in-progress: false
+
 jobs:
   check-links:
     runs-on: ubuntu-latest

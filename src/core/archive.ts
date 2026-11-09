@@ -1,4 +1,4 @@
-/** Sent with every request this project makes to other sites. */
+/** The User-Agent of the archiver (Save Page Now requests) and the link checker. */
 export const USER_AGENT = 'dealflow-research/0.1';
 
 const SAVE_ENDPOINT = 'https://web.archive.org/save/';

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, isNull, lt, min, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNull, lt, lte, or, sql, type SQL } from 'drizzle-orm';
 import type { AnyPgColumn, PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import type { Db } from '../db/client';
 import type * as schema from '../db/schema';
@@ -25,8 +25,15 @@ export type NewCall = {
   source: NewSource;
 };
 
+/** A correction for updateCall: a field left out or set to undefined stays as it is, and null clears it. */
+export type CallPatch = { [K in keyof NewCall]?: NewCall[K] | null };
+
 type CallFields = Omit<NewCall, 'source'>;
 type CallField = keyof CallFields;
+/** Call fields with a patch applied: a cleared field is null. */
+type PatchedFields = { [K in CallField]?: CallFields[K] | null };
+/** Call fields that passed validation: every call has a person, a type and a time. */
+type ValidFields = PatchedFields & Pick<CallFields, 'personId' | 'type' | 'madeAt'>;
 type CallRow = typeof call.$inferSelect;
 type Change = { field: string; oldValue: string | null; newValue: string | null };
 /** A database or an open transaction. */
@@ -59,6 +66,8 @@ const SOURCE_COLUMNS = {
 } satisfies Record<keyof NewSource, AnyPgColumn>;
 const SOURCE_FIELDS = Object.keys(SOURCE_COLUMNS) as (keyof NewSource)[];
 
+/** Fields no stored call is without (deadlineMoved is false unless set), so a patch can change but not clear them. */
+const NOT_NULL_FIELDS: readonly CallField[] = ['personId', 'type', 'madeAt', 'deadlineMoved'];
 const REQUIRED_BY_TYPE: Record<CallType, CallField[]> = {
   stance: [],
   trade: [],
@@ -73,44 +82,59 @@ const MAX_EXCERPT_SENTENCES = 2;
 /** Advisory lock that serializes call writes, so a thread is created once and previous-call links stay consistent. */
 const CALL_WRITES_LOCK = 7_301_001;
 
-/** Abbreviations that don't end a sentence (ruling R5). Initialisms such as U.S., L.P., e.g. and i.e. are matched by shape. */
-const ABBREVIATIONS = new Set(['inc', 'corp', 'co', 'ltd', 'jr', 'sr', 'mr', 'mrs', 'ms', 'dr', 'st', 'no', 'vs', 'etc', 'cl']);
+/**
+ * Abbreviations that don't end a sentence: ruling R5's list, then words common in security and person names
+ * ("Federal Natl. Mtg. Assn. - Pfd. Series S", "Warner Bros.", "Ph.D."). Initialisms such as U.S., L.P., e.g. and
+ * i.e. are matched by shape.
+ */
+const ABBREVIATIONS = new Set([
+  ...['inc', 'corp', 'co', 'ltd', 'jr', 'sr', 'mr', 'mrs', 'ms', 'dr', 'st', 'no', 'vs', 'etc', 'cl'],
+  ...['bros', 'intl', 'natl', 'assn', 'mtg', 'hldgs', 'pfd', 'grp', 'mfg', 'svcs', 'cos', 'ph.d'],
+  ...['adr', 'ord', 'ser', 'var', 'nt', 'gtd', 'sub', 'conv', 'cv'],
+]);
 const INITIALISM = /^(?:[a-z]\.)+$/i;
 /** A whole run of end punctuation, any closing quotes or brackets, then whitespace before more text. */
 const SENTENCE_END = /(?<![.!?…])([.!?…]+)["'”’)\]]*\s+(?=\S)/g;
+/** A spaced ellipsis: ". . ." or a longer run. */
+const SPACED_ELLIPSIS = /\.(?:\s\.){2,}/g;
 
 /**
- * Counts the sentences in a quote. Listed abbreviations, initialisms and ellipses don't end a sentence, and a
- * decimal point never does (it isn't followed by a space), so "Apple Inc. - Common Stock (AAPL)" is one sentence.
+ * Counts the sentences in a quote. Listed abbreviations, initialisms and ellipses ("...", "…", ". . .") don't end a
+ * sentence, nor does a period followed by " - " ("Apple Inc. - Common Stock (AAPL)" is one sentence), and a decimal
+ * point never does (it isn't followed by a space). Known undercount: a sentence that ends in a listed abbreviation
+ * or a single capital ("Buy the Class B. Sell the A shares.") runs into the next one.
  */
 export function countSentences(text: string): number {
-  const t = text.trim();
+  const t = text.trim().replace(SPACED_ELLIPSIS, '…');
   if (t === '') return 0;
   let count = 1;
   for (const m of t.matchAll(SENTENCE_END)) {
     const mark = m[1];
+    const at = m.index ?? 0;
     if (mark.includes('..') || mark.includes('…')) continue;
-    if (mark === '.') {
-      const word = wordEndingAt(t, m.index ?? 0);
-      if (ABBREVIATIONS.has(word.slice(0, -1).toLowerCase()) || INITIALISM.test(word)) continue;
-    }
+    if (mark === '.' && (t.startsWith(' - ', at + 1) || endsAbbreviation(t, at))) continue;
     count++;
   }
   return count;
 }
 
-/** The letters and dots before the period at `index`, with the period: "Inc.", "U.S.", "e.g.". */
-function wordEndingAt(text: string, index: number): string {
+/** Whether the period at `index` ends an abbreviation ("Inc.", "Ph.D.") or initials ("U.S.", "e.g.", "J."). */
+function endsAbbreviation(text: string, index: number): boolean {
   let start = index;
   while (start > 0 && /[A-Za-z.]/.test(text[start - 1])) start--;
-  return text.slice(start, index + 1);
+  const word = text.slice(start, index + 1);
+  // Ignores case (R9-case): filing text keeps damaged case (R2-11); undercounting "Buy CL. Sell MS." beats rejecting a trade row.
+  if (ABBREVIATIONS.has(word.slice(0, -1).toLowerCase())) return true;
+  // A letter right after a digit or "$" is part of an amount ("$4T.", "1.5T."), never an initial.
+  return INITIALISM.test(word) && !/[\d$]/.test(text[start - 1] ?? '');
 }
 
 /**
  * Validates a call and stores it with its source in one transaction; returns the call id. Stance, trade and
- * target calls join the thread of their person and asset (created on first use) and link to the latest call in
- * it made strictly before them. A call that arrives late also becomes the previous call of the call that follows
- * it. Throws on invalid input and writes nothing.
+ * target calls join the thread of their person and asset (created on first use). A thread's calls are in
+ * (made_at, id) order, the order scoring uses, and each links to the call just before it, so calls made at the
+ * same moment chain by id (ruling R9e). A call that arrives late also becomes the previous call of the call just
+ * after it. Throws on invalid input and writes nothing.
  */
 export async function insertCall(db: Db, c: NewCall): Promise<number> {
   const { source: newSource, ...fields } = c;
@@ -122,26 +146,29 @@ export async function insertCall(db: Db, c: NewCall): Promise<number> {
     await assertExternalIdFree(tx, fields.externalId);
     const [{ id: sourceId }] = await tx.insert(source).values(newSource).returning({ id: source.id });
     const threadId = await threadFor(tx, fields);
-    const previousCallId = threadId === null ? null : await previousInThread(tx, threadId, fields.madeAt);
+    // The new call gets the highest id, so it comes after every call made at the same moment.
+    const previousCallId = threadId === null ? null : await lastCallWhere(tx, threadId, lte(call.madeAt, fields.madeAt));
     const [{ id }] = await tx
       .insert(call)
       .values({ ...fields, sourceId, threadId, previousCallId })
       .returning({ id: call.id });
-    if (threadId !== null) await relinkNext(tx, threadId, fields.madeAt);
+    if (threadId !== null) await relinkCallAfter(tx, threadId, fields.madeAt, id);
     return id;
   });
 }
 
 /**
  * Corrects a published call and writes one public change_log row per changed field, with the reason. Fields the
- * patch leaves out or sets to undefined stay as they are. A `source` in the patch is written into the call's
- * source row (a new URL counts as unchecked) and logs each changed source field as `source.<column>`. A new
- * person, asset, type or date moves the call to its place in its thread. The result is validated like insertCall;
- * nothing is written on failure.
+ * patch leaves out or sets to undefined stay as they are; null clears a field (logged with new_value null). A
+ * `source` in the patch is written into the call's source row (a new URL counts as unchecked) and logs each
+ * changed source field as `source.<column>`. A new person, asset, type or date moves the call to its place in its
+ * thread. The result is validated like insertCall, so clearing a required field fails; nothing is written on
+ * failure.
  */
-export async function updateCall(db: Db, callId: number, patch: Partial<NewCall>, reason: string): Promise<void> {
+export async function updateCall(db: Db, callId: number, patch: CallPatch, reason: string): Promise<void> {
   if (isBlank(reason)) throw new Error('updateCall needs a reason; it is shown in the public change log');
   const { source: newSource, ...fieldPatch } = patch;
+  if (newSource === null) throw new Error("source can't be cleared");
   if (newSource) validateSource(newSource);
   const conn: Conn = db;
   await conn.transaction(async (tx) => {
@@ -149,7 +176,7 @@ export async function updateCall(db: Db, callId: number, patch: Partial<NewCall>
     const [row] = await tx.select().from(call).where(eq(call.id, callId));
     if (!row) throw new Error(`Call ${callId} not found`);
     const before = fieldsOf(row);
-    const after: CallFields = { ...before, ...withoutUndefined(fieldPatch) };
+    const after: PatchedFields = { ...before, ...withoutUndefined(fieldPatch) };
     validateFields(after);
     const changed = CALL_FIELDS.filter((k) => asText(before[k]) !== asText(after[k]));
     if (changed.includes('externalId')) await assertExternalIdFree(tx, after.externalId);
@@ -175,12 +202,15 @@ export async function updateCall(db: Db, callId: number, patch: Partial<NewCall>
  */
 export async function findPreviousCall(db: Db | Conn, personId: number, assetId: number, before: Date): Promise<number | null> {
   const threadId = await findThread(db, personId, assetId);
-  return threadId === null ? null : previousInThread(db, threadId, before);
+  return threadId === null ? null : lastCallWhere(db, threadId, lt(call.madeAt, before));
 }
 
-function validateFields(c: CallFields): void {
-  const missing = REQUIRED_BY_TYPE[c.type].filter((k) => isBlank(c[k]));
-  if (missing.length > 0) throw new Error(`A ${c.type} call needs ${missing.join(', ')}`);
+function validateFields(c: PatchedFields): asserts c is ValidFields {
+  const cleared = NOT_NULL_FIELDS.filter((k) => c[k] === null);
+  if (cleared.length > 0) throw new Error(`${cleared.join(', ')} can't be cleared`);
+  const type = c.type as CallType;
+  const missing = REQUIRED_BY_TYPE[type].filter((k) => isBlank(c[k]));
+  if (missing.length > 0) throw new Error(`A ${type} call needs ${missing.join(', ')}`);
 }
 
 function validateSource(s: NewSource): void {
@@ -205,8 +235,8 @@ function asText(v: unknown): string | null {
   return v instanceof Date ? v.toISOString() : String(v);
 }
 
-function fieldsOf(row: CallRow): CallFields {
-  return Object.fromEntries(CALL_FIELDS.map((k) => [k, row[k] ?? undefined])) as CallFields;
+function fieldsOf(row: CallRow): ValidFields {
+  return Object.fromEntries(CALL_FIELDS.map((k) => [k, row[k]])) as ValidFields;
 }
 
 function withoutUndefined<T extends object>(o: T): Partial<T> {
@@ -217,8 +247,8 @@ async function lockCallWrites(tx: Conn): Promise<void> {
   await tx.execute(sql`select pg_advisory_xact_lock(${CALL_WRITES_LOCK})`);
 }
 
-async function assertExternalIdFree(tx: Conn, externalId: string | undefined): Promise<void> {
-  if (externalId === undefined) return;
+async function assertExternalIdFree(tx: Conn, externalId: string | null | undefined): Promise<void> {
+  if (externalId === undefined || externalId === null) return;
   const [taken] = await tx.select({ id: call.id }).from(call).where(eq(call.externalId, externalId)).limit(1);
   if (taken) throw new Error(`externalId "${externalId}" is already used by call ${taken.id}`);
 }
@@ -234,8 +264,8 @@ async function findThread(db: Conn, personId: number, assetId: number): Promise<
 }
 
 /** The person and asset thread of a stance, trade or target call, created on first use; null for other calls. */
-async function threadFor(tx: Conn, c: CallFields): Promise<number | null> {
-  if (c.assetId === undefined || !THREADED_TYPES.includes(c.type)) return null;
+async function threadFor(tx: Conn, c: ValidFields): Promise<number | null> {
+  if (typeof c.assetId !== 'number' || !THREADED_TYPES.includes(c.type)) return null;
   const found = await findThread(tx, c.personId, c.assetId);
   if (found !== null) return found;
   const [created] = await tx
@@ -245,40 +275,47 @@ async function threadFor(tx: Conn, c: CallFields): Promise<number | null> {
   return created.id;
 }
 
-async function previousInThread(db: Conn, threadId: number, before: Date): Promise<number | null> {
+// A thread's calls in the order scoring uses: by made_at, then id. Each call's previous_call_id is the call just before.
+const isBefore = (madeAt: Date, id: number) => or(lt(call.madeAt, madeAt), and(eq(call.madeAt, madeAt), lt(call.id, id)));
+const isAfter = (madeAt: Date, id: number) => or(gt(call.madeAt, madeAt), and(eq(call.madeAt, madeAt), gt(call.id, id)));
+
+/** The last call in (made_at, id) order among a thread's calls that meet `where`, or null. */
+async function lastCallWhere(db: Conn, threadId: number, where: SQL | undefined): Promise<number | null> {
   const [row] = await db
     .select({ id: call.id })
     .from(call)
-    .where(and(eq(call.threadId, threadId), lt(call.madeAt, before)))
+    .where(and(eq(call.threadId, threadId), where))
     .orderBy(desc(call.madeAt), desc(call.id))
     .limit(1);
   return row?.id ?? null;
 }
 
 /**
- * Re-links the calls made next after `after` in a thread, the only ones whose previous call changes when a call
- * is added at, or moved away from, that moment.
+ * Re-links the call just after the place (madeAt, id) in a thread to the call now just before it. When a call
+ * arrives at, or leaves, a place, that is the only other call whose previous call changes.
  */
-async function relinkNext(tx: Conn, threadId: number, after: Date): Promise<void> {
-  const [{ next }] = await tx
-    .select({ next: min(call.madeAt) })
+async function relinkCallAfter(tx: Conn, threadId: number, madeAt: Date, id: number): Promise<void> {
+  const [next] = await tx
+    .select({ id: call.id, madeAt: call.madeAt })
     .from(call)
-    .where(and(eq(call.threadId, threadId), gt(call.madeAt, after)));
-  if (next === null) return;
-  const previousCallId = await previousInThread(tx, threadId, next);
-  await tx
-    .update(call)
-    .set({ previousCallId })
-    .where(and(eq(call.threadId, threadId), eq(call.madeAt, next)));
+    .where(and(eq(call.threadId, threadId), isAfter(madeAt, id)))
+    .orderBy(asc(call.madeAt), asc(call.id))
+    .limit(1);
+  if (!next) return;
+  const previousCallId = await lastCallWhere(tx, threadId, isBefore(next.madeAt, next.id));
+  await tx.update(call).set({ previousCallId }).where(eq(call.id, next.id));
 }
 
-/** Places a call whose person, asset, type or date changed (already saved) and re-links its old and new neighbours. */
-async function moveInThread(tx: Conn, was: CallRow, now: CallFields): Promise<void> {
+/**
+ * Puts a call whose person, asset, type or date changed (already saved) in its place, and re-links the calls just
+ * after its old and its new place.
+ */
+async function moveInThread(tx: Conn, was: CallRow, now: ValidFields): Promise<void> {
   const threadId = await threadFor(tx, now);
-  const previousCallId = threadId === null ? null : await previousInThread(tx, threadId, now.madeAt);
+  const previousCallId = threadId === null ? null : await lastCallWhere(tx, threadId, isBefore(now.madeAt, was.id));
   await tx.update(call).set({ threadId, previousCallId }).where(eq(call.id, was.id));
-  if (was.threadId !== null) await relinkNext(tx, was.threadId, was.madeAt);
-  if (threadId !== null) await relinkNext(tx, threadId, now.madeAt);
+  if (was.threadId !== null) await relinkCallAfter(tx, was.threadId, was.madeAt, was.id);
+  if (threadId !== null) await relinkCallAfter(tx, threadId, now.madeAt, was.id);
 }
 
 /** Writes a new source into the call's source row and returns one change per changed source field. */
