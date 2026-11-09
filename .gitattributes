@@ -1,0 +1,7 @@
+# Keep every text file LF in the repo (Windows tools and several AI agents write here).
+* text=auto eol=lf
+*.pdf binary
+*.zip binary
+*.png binary
+*.jpg binary
+*.ico binary
