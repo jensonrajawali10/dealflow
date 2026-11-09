@@ -16,6 +16,7 @@ export type CallInput = {
   targetValue?: number;
   deadline?: string;
   resolution?: 'true' | 'false' | null;
+  deadlineMoved?: boolean;
   notScorableReason?: NotScorableReason;
   /** The asset's last price date if it stopped trading (delisted); null while it still trades. */
   lastPriceDate: string | null;
