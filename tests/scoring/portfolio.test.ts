@@ -22,7 +22,7 @@ function lookupFrom(data: Record<number, (number | null)[]>): PriceLookup {
       if (DAYS[i] <= date && s?.[i] != null) return { date: DAYS[i], value: s[i] as number };
     }
     return null;
-  }) as PriceLookup;
+  }) as unknown as PriceLookup;
   fn.flush = async () => {};
   return fn;
 }
