@@ -1,0 +1,27 @@
+name: Link check
+
+# Daily check of every source URL; broken links fall back to the archived copy on the site.
+on:
+  schedule:
+    - cron: '0 6 * * *' # 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-links:
+    runs-on: ubuntu-latest
+    # At about 1 request per second a run takes as many seconds as there are distinct source URLs.
+    # A run cut short loses nothing: the next one starts with the least recently checked URLs.
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run job:check-links
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}

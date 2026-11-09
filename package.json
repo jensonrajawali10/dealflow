@@ -11,7 +11,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --env-file-if-exists=.env scripts/migrate.ts",
     "job:load-prices": "tsx --env-file-if-exists=.env src/jobs/load-prices.ts",
-    "job:score-all": "tsx --env-file-if-exists=.env src/jobs/score-all.ts"
+    "job:score-all": "tsx --env-file-if-exists=.env src/jobs/score-all.ts",
+    "job:check-links": "tsx --env-file-if-exists=.env src/jobs/check-links.ts"
   },
   "dependencies": {
     "@date-fns/tz": "^1.5.0",
