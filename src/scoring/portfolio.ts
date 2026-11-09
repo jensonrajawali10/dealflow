@@ -11,7 +11,9 @@ const START_VALUE = 10_000;
 /** CAGR = (end / start)^(1 / years) - 1, with years = calendar days / 365.25. */
 export function cagr(start: number, end: number, startDate: string, endDate: string): number {
   const years = differenceInCalendarDays(parseISO(endDate), parseISO(startDate)) / 365.25;
-  if (!(years > 0) || !(start > 0)) throw new RangeError(`cagr needs a positive span and start value (${startDate} to ${endDate}, start ${start})`);
+  if (!(years > 0) || !(start > 0) || !(end >= 0)) {
+    throw new RangeError(`cagr needs span > 0, start > 0 and end >= 0 (${startDate} to ${endDate}, start ${start}, end ${end})`);
+  }
   return (end / start) ** (1 / years) - 1;
 }
 

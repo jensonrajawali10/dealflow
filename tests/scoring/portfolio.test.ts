@@ -81,13 +81,27 @@ describe('buildPortfolio', () => {
     expect(r.days.every((d) => Number.isFinite(d.value) && Number.isFinite(d.inverseValue))).toBe(true);
     expect(r.days[4].value).toBe(0);
     expect(r.cagr).toBe(-1);
-    expect(Number.isFinite(r.gap)).toBe(true);
+    // By hand: SPY goes 100 to 104 in 7 calendar days, so benchmarkCagr = 1.04^(365.25 / 7) - 1 = 6.7406122,
+    // and the portfolio CAGR is -1, so gap = -1 - 6.7406122.
+    expect(r.gap).toBeCloseTo(-7.7406122, 6);
   });
-  it('gives a weekend endDate the same CAGR as the Friday before it', () => {
+  it('floors a wiped-out inverse portfolio at zero with CAGR of -1', () => {
+    const wipe = lookupFrom({ ...series, [5]: [10, 25, 30, 30, 30, 30] });
+    const long = [{ callId: 9, side: 1 as const, entryDate: '2025-01-06', exitDate: null, exitReason: null, returnAssetId: 5 }];
+    const r = buildPortfolio(long, wipe, SPY, cal, '2025-01-13')!;
+    // The asset gains 150% on day one, so the flipped side loses 150%: floored at 0, and 0 from then on.
+    expect(r.days.map((d) => d.inverseValue)).toEqual([0, 0, 0, 0, 0]);
+    // As in the short case, benchmarkCagr = 6.7406122 by hand; the inverse CAGR is -1, so inverseGap = -1 - 6.7406122.
+    expect(r.benchmarkCagr).toBeCloseTo(6.7406122, 6);
+    expect(r.inverseGap).toBeCloseTo(-7.7406122, 6);
+  });
+  it('gives a weekend endDate the same rows and CAGRs as the Friday before it', () => {
     const fri = buildPortfolio(positions, prices, SPY, cal, '2025-01-10')!;
     const sat = buildPortfolio(positions, prices, SPY, cal, '2025-01-11')!;
+    expect(sat.days).toEqual(fri.days);
     expect(sat.cagr).toBe(fri.cagr);
     expect(sat.benchmarkCagr).toBe(fri.benchmarkCagr);
+    expect(sat.inverseGap).toBe(fri.inverseGap);
   });
   it('can start with a row that is not an idle day', () => {
     const b = [{ ...positions[1], exitDate: null, exitReason: null }];
@@ -104,7 +118,14 @@ describe('buildPortfolio', () => {
 describe('cagr', () => {
   it('throws on a non-positive span or start value', () => {
     expect(() => cagr(10000, 10000, '2025-01-06', '2025-01-06')).toThrow(RangeError);
+    expect(() => cagr(10000, 10000, '2025-01-13', '2025-01-06')).toThrow(RangeError); // endDate before startDate
     expect(() => cagr(0, 1, '2025-01-06', '2025-01-13')).toThrow(RangeError);
+    expect(() => cagr(-10000, 10000, '2025-01-06', '2025-01-13')).toThrow(RangeError);
+  });
+  it('throws on a negative or non-numeric end value, and allows a total loss', () => {
+    expect(() => cagr(10000, -1, '2025-01-06', '2025-01-13')).toThrow(RangeError);
+    expect(() => cagr(10000, Number.NaN, '2025-01-06', '2025-01-13')).toThrow(RangeError);
+    expect(cagr(10000, 0, '2025-01-06', '2025-01-13')).toBe(-1);
   });
   it('doubling in ten years is 7.18% a year', () => {
     expect(cagr(10000, 20000, '2012-01-03', '2022-01-03')).toBeCloseTo(0.071763, 5);
