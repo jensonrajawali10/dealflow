@@ -29,3 +29,6 @@ blob-report/
 .DS_Store
 *.log
 .vercel
+
+# cached public filings (not committed)
+.cache/
