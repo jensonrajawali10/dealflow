@@ -14,11 +14,12 @@ export const NOT_SCORABLE_REASONS = [
   'no_price_data',
   'same_day_reversal',
   'closing_trade',
+  'split',
 ] as const;
 export const TRADE_ROLES = ['opens', 'closes', 'reaffirms'] as const;
 export const CONFIDENCES = ['high', 'medium', 'low'] as const;
 export const FLAG_STATUSES = ['open', 'upheld', 'dismissed'] as const;
-export const VERDICTS = ['right', 'wrong', 'not_scorable'] as const;
+export const VERDICTS = ['open', 'right', 'wrong', 'not_scorable'] as const;
 
 export type Group = (typeof GROUPS)[number];
 export type CallType = (typeof CALL_TYPES)[number];

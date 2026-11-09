@@ -36,6 +36,11 @@ test('lastDay is the latest trading day the calendar knows; null when empty', ()
   expect(Calendar.fromDates([]).lastDay()).toBeNull();
 });
 
+test('firstDay is the earliest trading day the calendar knows; null when empty', () => {
+  expect(cal.firstDay()).toBe('2025-01-10');
+  expect(Calendar.fromDates([]).firstDay()).toBeNull();
+});
+
 test('isTradingDay and between (inclusive, trading days only)', () => {
   expect(cal.isTradingDay('2025-01-13')).toBe(true);
   expect(cal.isTradingDay('2025-01-11')).toBe(false);

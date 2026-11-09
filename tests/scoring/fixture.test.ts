@@ -1,11 +1,10 @@
 import { readFileSync } from 'node:fs';
-import { TZDate } from '@date-fns/tz';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { z } from 'zod';
 import { ASSET_TYPES, CALL_STATUSES, CALL_TYPES, DIRECTIONS, NOT_SCORABLE_REASONS } from '../../src/core/types';
-import { buildThreads, type CallInput } from '../../src/scoring/threads';
-import { type Outcome, scoreCall } from '../../src/scoring/verdicts';
+import { buildThreads, type CallInput, tradeMadeAt } from '../../src/scoring/threads';
+import { type Outcome, positionFor, scoreCall } from '../../src/scoring/verdicts';
 import { weekdayCalendar } from '../helpers/calendar';
 import { priceLookup } from '../helpers/prices';
 
@@ -85,14 +84,14 @@ type Field = Exclude<keyof z.infer<typeof Expected>, 'call'>;
 const fixture = Fixture.parse(parse(readFileSync(new URL('../fixtures/scoring-cases.yaml', import.meta.url), 'utf8')));
 const cal = weekdayCalendar(fixture.calendar.from, fixture.calendar.to, fixture.calendar.holidays);
 
-/** A Congress trade is made at 12:00 New York time on its trade date (ruling R2-4); other calls give made_at. */
+/** A Congress trade gives trade_date only and is made at 12:00 New York time on it (ruling R2-4); other calls give made_at. */
 function madeAt(c: FixtureCall): Date {
-  if (c.type === 'trade' && c.trade_date) {
-    const [y, m, d] = c.trade_date.split('-').map(Number);
-    return new Date(new TZDate(y, m - 1, d, 12, 'America/New_York').getTime());
+  if (c.type === 'trade') {
+    if (c.trade_date === undefined || c.made_at !== undefined) throw new Error(`call ${c.id}: a trade gives trade_date and no made_at`);
+    return tradeMadeAt(c.trade_date);
   }
-  if (c.type !== 'trade' && c.made_at) return new Date(c.made_at);
-  throw new Error(`call ${c.id}: a trade needs trade_date and any other call needs made_at`);
+  if (c.made_at === undefined) throw new Error(`call ${c.id}: a call other than a trade needs made_at`);
+  return new Date(c.made_at);
 }
 
 function toCallInput(c: FixtureCall, assets: Record<string, FixtureAsset>): CallInput {
@@ -132,14 +131,13 @@ describe('scoring fixture', () => {
       const prices = priceLookup(Object.fromEntries(Object.entries(c.assets).map(([id, a]) => [id, a.prices])));
       const calls = c.calls.map((call) => toCallInput(call, c.assets));
       const expected = new Map(c.expected.map((e) => [e.call, e]));
+      expect(expected.size, 'one expected entry per call').toBe(c.expected.length);
       expect([...expected.keys()].sort((a, b) => a - b)).toEqual(calls.map((call) => call.id).sort((a, b) => a - b));
 
-      const { positions, annotations } = buildThreads(calls, cal, fixture.today);
-      const positionOf = new Map(positions.map((p) => [p.callId, p]));
+      // The production path: thread the calls, then score each on the position positionFor gives it.
+      const threads = buildThreads(calls, cal, fixture.today);
       for (const call of calls) {
-        // A reaffirm is scored on the position of the call it reaffirms.
-        const pos = positionOf.get(annotations.get(call.id)?.reaffirmsCallId ?? call.id) ?? null;
-        const outcome = scoreCall(call, pos, annotations, prices, fixture.spy, cal, fixture.today);
+        const outcome = scoreCall(call, positionFor(call.id, threads), threads.annotations, prices, fixture.spy, cal, fixture.today);
         const want = expected.get(call.id);
         expect(asWritten((f) => outcome[camel(f)]), `call ${call.id}`).toEqual(asWritten((f) => want?.[f]));
       }

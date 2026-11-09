@@ -62,6 +62,11 @@ export class Calendar {
     return this.days[this.lowerBound(d) - 1] ?? null;
   }
 
+  /** The earliest trading day the calendar knows (from real prices: the first close loaded); null if empty. */
+  firstDay(): string | null {
+    return this.days[0] ?? null;
+  }
+
   /** The latest trading day the calendar knows (from real prices: the latest close); null if empty. */
   lastDay(): string | null {
     return this.days[this.days.length - 1] ?? null;
