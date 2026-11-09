@@ -66,8 +66,8 @@ const SOURCE_COLUMNS = {
 } satisfies Record<keyof NewSource, AnyPgColumn>;
 const SOURCE_FIELDS = Object.keys(SOURCE_COLUMNS) as (keyof NewSource)[];
 
-/** Fields no stored call is without (deadlineMoved is false unless set), so a patch can change but not clear them. */
-const NOT_NULL_FIELDS: readonly CallField[] = ['personId', 'type', 'madeAt', 'deadlineMoved'];
+/** Fields every call has: a new call can't leave them out, and a patch can change but not clear them. */
+const REQUIRED_FIELDS: readonly CallField[] = ['personId', 'type', 'madeAt'];
 const REQUIRED_BY_TYPE: Record<CallType, CallField[]> = {
   stance: [],
   trade: [],
@@ -125,8 +125,8 @@ function endsAbbreviation(text: string, index: number): boolean {
   const word = text.slice(start, index + 1);
   // Ignores case (R9-case): filing text keeps damaged case (R2-11); undercounting "Buy CL. Sell MS." beats rejecting a trade row.
   if (ABBREVIATIONS.has(word.slice(0, -1).toLowerCase())) return true;
-  // A letter right after a digit or "$" is part of an amount ("$4T.", "1.5T."), never an initial.
-  return INITIALISM.test(word) && !/[\d$]/.test(text[start - 1] ?? '');
+  // One letter right after a digit or "$" is part of an amount ("$4T.", "1.5T."), not an initial; "4p.m." is a time.
+  return INITIALISM.test(word) && !(word.length === 2 && /[\d$]/.test(text[start - 1] ?? ''));
 }
 
 /**
@@ -206,8 +206,10 @@ export async function findPreviousCall(db: Db | Conn, personId: number, assetId:
 }
 
 function validateFields(c: PatchedFields): asserts c is ValidFields {
-  const cleared = NOT_NULL_FIELDS.filter((k) => c[k] === null);
-  if (cleared.length > 0) throw new Error(`${cleared.join(', ')} can't be cleared`);
+  const unset = REQUIRED_FIELDS.filter((k) => c[k] === null || c[k] === undefined);
+  // deadlineMoved can't be cleared either, but a new call may leave it out: the column defaults to false.
+  if (c.deadlineMoved === null) unset.push('deadlineMoved');
+  if (unset.length > 0) throw new Error(`A call needs ${unset.join(', ')}`);
   const type = c.type as CallType;
   const missing = REQUIRED_BY_TYPE[type].filter((k) => isBlank(c[k]));
   if (missing.length > 0) throw new Error(`A ${type} call needs ${missing.join(', ')}`);

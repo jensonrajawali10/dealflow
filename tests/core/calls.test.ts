@@ -61,6 +61,12 @@ async function links(db: Db) {
   return new Map(rows.map((r) => [r.id, r]));
 }
 
+/** previous_call_id of each call in `ids`, in that order. */
+async function previousIds(db: Db, ids: number[]) {
+  const rows = await links(db);
+  return ids.map((id) => rows.get(id)!.previousCallId);
+}
+
 it("links a new call to the same person's previous call on the asset", async () => {
   const { db, p, other, aapl, msft } = await setup();
   const buy = await insertCall(db, stance(p.id, aapl.id, '2025-01-10'));
@@ -205,11 +211,16 @@ describe('countSentences', () => {
     ['Federal Natl. Mtg. Assn. - Pfd. Series S', 1],
     ['Warner Bros. Discovery, Inc. - Series A Common Stock (WBD) [ST]', 1],
     ['He holds a Ph.D. in economics. Buy it.', 2],
+    // every word added after R5, each mid-sentence (not before " - ")
+    ['Apollo Bros. Intl. Natl. Assn. Mtg. Hldgs. Pfd. Grp. Mfg. Svcs. Cos. Ph.D. ADR. Ord. Ser. Var. Nt. Gtd. Sub. Conv. Cv. Common Stock', 1],
     ['Acme Ind. - Common Stock (ACME)', 1], // a period before " - " never ends a sentence, listed or not
     ['Stocks rose 3.5% today. I would buy more.', 2],
-    ['Apple will hit $4T. Buy it. Sell Microsoft.', 3], // a letter after a digit or "$" is an amount, not an initial
+    ['Apple will hit $4T. Buy it. Sell Microsoft.', 3], // one letter after a digit or "$" is an amount, not an initial
     ['Revenue could reach $3B. Buy it.', 2],
     ['Nvidia could add 1.5T. Buy it.', 2],
+    ['Apple reports at 4p.m. today. Buy it.', 2], // initials after a digit are a time
+    ['Buy before 10a.m. tomorrow. Sell by 3p.m. Friday.', 2],
+    ['Stocks open at 9:30a.m. sharp. Buy early.', 2],
     ['The market will rally ... maybe 10%.', 1],
     ['The market will rally… maybe 10%.', 1],
     ['The market will rally . . . maybe 10%.', 1],
@@ -256,6 +267,20 @@ it('targets need a value and a deadline; claims need a claim, a resolution test 
     deadline: '2026-12-31',
   });
   expect(await db.select().from(call)).toHaveLength(2);
+});
+
+it('insertCall needs a person, a type and a time, missing or null, in the words updateCall uses', async () => {
+  const { db, p, aapl } = await setup();
+  await expect(insertCall(db, stance(p.id, aapl.id, '2025-01-10', { madeAt: undefined }))).rejects.toThrow('A call needs madeAt');
+  const blank = { personId: null, type: undefined } as unknown as Partial<NewCall>;
+  await expect(insertCall(db, stance(p.id, aapl.id, '2025-01-10', blank))).rejects.toThrow('A call needs personId, type');
+  expect(await db.select().from(call)).toHaveLength(0);
+  expect(await db.select().from(source)).toHaveLength(0);
+
+  // deadlineMoved may be left out: it is stored as false
+  const id = await insertCall(db, stance(p.id, aapl.id, '2025-01-10'));
+  const [row] = await db.select().from(call).where(eq(call.id, id));
+  expect(row.deadlineMoved).toBe(false);
 });
 
 it('rejects a duplicate externalId, and a failed insert writes nothing', async () => {
@@ -386,13 +411,29 @@ it('updateCall clears a field patched to null and logs it with new_value null; r
     source: src(),
   });
   await expect(updateCall(db, target, { deadline: null }, 'No deadline')).rejects.toThrow('A target call needs deadline');
-  await expect(updateCall(db, target, { madeAt: null, personId: null }, 'Unknown')).rejects.toThrow(
-    "personId, madeAt can't be cleared",
-  );
+  await expect(updateCall(db, target, { madeAt: null, personId: null }, 'Unknown')).rejects.toThrow('A call needs personId, madeAt');
+  await expect(updateCall(db, target, { deadlineMoved: null }, 'Unknown')).rejects.toThrow('A call needs deadlineMoved');
   await expect(updateCall(db, target, { source: null }, 'No source')).rejects.toThrow("source can't be cleared");
   expect(await log()).toHaveLength(2);
   const [kept] = await db.select().from(call).where(eq(call.id, target));
   expect(kept).toMatchObject({ deadline: '2025-12-31', personId: p.id });
+});
+
+it('updateCall clearing assetId takes the call out of its thread and re-links the call after it', async () => {
+  const { db, p, aapl } = await setup();
+  const jan = await insertCall(db, stance(p.id, aapl.id, '2025-01-10'));
+  const feb = await insertCall(db, stance(p.id, aapl.id, '2025-02-10'));
+  const mar = await insertCall(db, stance(p.id, aapl.id, '2025-03-10'));
+
+  await updateCall(db, feb, { assetId: null }, 'Asset unclear');
+  const rows = await links(db);
+  expect(rows.get(feb)).toMatchObject({ threadId: null, previousCallId: null });
+  expect(rows.get(mar)!.previousCallId).toBe(jan);
+  expect(await db.select().from(thread)).toHaveLength(1);
+  const [row] = await db.select().from(call).where(eq(call.id, feb));
+  expect(row.assetId).toBeNull();
+  const log = await db.select({ field: changeLog.field, oldValue: changeLog.oldValue, newValue: changeLog.newValue }).from(changeLog);
+  expect(log).toEqual([{ field: 'asset_id', oldValue: String(aapl.id), newValue: null }]);
 });
 
 it('updateCall gives a call stored without a source (e.g. seeded directly) its first source', async () => {
@@ -444,26 +485,58 @@ it("updateCall re-links the calls after a moved call's old and new places, in (m
   const feb = await insertCall(db, stance(p.id, aapl.id, '2025-02-10'));
   const mar = await insertCall(db, stance(p.id, aapl.id, '2025-03-10'));
   const apr = await insertCall(db, stance(p.id, aapl.id, '2025-04-10'));
-  const order = async (ids: number[]) => {
-    const rows = await links(db);
-    return ids.map((id) => rows.get(id)!.previousCallId);
-  };
 
   // mar moves before jan, past two calls: jan now follows mar, and apr follows feb
   await updateCall(db, mar, { madeAt: new Date('2025-01-05T17:00:00Z') }, 'Wrong date');
-  expect(await order([mar, jan, feb, apr])).toEqual([null, mar, jan, feb]);
+  expect(await previousIds(db, [mar, jan, feb, apr])).toEqual([null, mar, jan, feb]);
 
   // mar moves to feb's moment; its higher id puts it after feb
   await updateCall(db, mar, { madeAt: new Date('2025-02-10T17:00:00Z') }, 'Wrong date');
-  expect(await order([jan, feb, mar, apr])).toEqual([null, jan, feb, mar]);
+  expect(await previousIds(db, [jan, feb, mar, apr])).toEqual([null, jan, feb, mar]);
 
   // feb belongs to another person: it starts that person's thread, and mar now follows jan
   await updateCall(db, feb, { personId: other.id }, 'Wrong person');
-  expect(await order([jan, mar, apr, feb])).toEqual([null, jan, mar, null]);
+  expect(await previousIds(db, [jan, mar, apr, feb])).toEqual([null, jan, mar, null]);
   const rows = await links(db);
   const [moved] = await db.select().from(thread).where(eq(thread.id, rows.get(feb)!.threadId!));
   expect(moved).toMatchObject({ personId: other.id, assetId: aapl.id });
   expect(rows.get(mar)!.threadId).toBe(rows.get(jan)!.threadId);
+});
+
+it("updateCall puts a call moved to another call's moment before it when its id is lower (ruling R9e)", async () => {
+  const { db, p, aapl } = await setup();
+  const jan = await insertCall(db, stance(p.id, aapl.id, '2025-01-10'));
+  const x = await insertCall(db, stance(p.id, aapl.id, '2025-03-10')); // a lower id than feb
+  const feb = await insertCall(db, stance(p.id, aapl.id, '2025-02-10'));
+  expect(await previousIds(db, [jan, feb, x])).toEqual([null, jan, feb]);
+
+  await updateCall(db, x, { madeAt: new Date('2025-02-10T17:00:00Z') }, 'Wrong date');
+  expect(await previousIds(db, [jan, x, feb])).toEqual([null, jan, x]);
+});
+
+it('updateCall lands a lower-id call before the higher ids at its new moment and re-points only the first', async () => {
+  const { db, p, aapl } = await setup();
+  const x = await insertCall(db, stance(p.id, aapl.id, '2025-01-05'));
+  const jan = await insertCall(db, stance(p.id, aapl.id, '2025-01-10'));
+  const lot1 = await insertCall(db, stance(p.id, aapl.id, '2025-02-10'));
+  const lot2 = await insertCall(db, stance(p.id, aapl.id, '2025-02-10'));
+  expect(await previousIds(db, [x, jan, lot1, lot2])).toEqual([null, x, jan, lot1]);
+
+  await updateCall(db, x, { madeAt: new Date('2025-02-10T17:00:00Z') }, 'Wrong date');
+  expect(await previousIds(db, [jan, x, lot1, lot2])).toEqual([null, jan, x, lot1]);
+});
+
+it('updateCall moving the middle of three same-moment calls away re-links the third to the first', async () => {
+  const { db, p, aapl } = await setup();
+  const jan = await insertCall(db, stance(p.id, aapl.id, '2025-01-10'));
+  const lot1 = await insertCall(db, stance(p.id, aapl.id, '2025-02-10'));
+  const lot2 = await insertCall(db, stance(p.id, aapl.id, '2025-02-10'));
+  const lot3 = await insertCall(db, stance(p.id, aapl.id, '2025-02-10'));
+  const mar = await insertCall(db, stance(p.id, aapl.id, '2025-03-10'));
+  expect(await previousIds(db, [jan, lot1, lot2, lot3, mar])).toEqual([null, jan, lot1, lot2, lot3]);
+
+  await updateCall(db, lot2, { madeAt: new Date('2025-01-05T17:00:00Z') }, 'Wrong date');
+  expect(await previousIds(db, [lot2, jan, lot1, lot3, mar])).toEqual([null, lot2, jan, lot1, lot3]);
 });
 
 it('updateCall validates the result and writes nothing when it fails', async () => {
