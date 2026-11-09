@@ -1,0 +1,57 @@
+# Assets the site can score. Symbols follow the price provider (EODHD) conventions;
+# `FRED:` symbols are loaded from FRED instead. `return_proxy` names the asset whose
+# adjusted closes stand in for total return (indices, oil).
+assets:
+  - slug: sp500
+    name: S&P 500
+    type: index
+    level_symbol: GSPC.INDX
+    return_proxy: spy
+  - slug: nasdaq-100
+    name: Nasdaq-100
+    type: index
+    level_symbol: NDX.INDX
+    return_proxy: qqq
+  - slug: dow-jones
+    name: Dow Jones Industrial Average
+    type: index
+    level_symbol: DJI.INDX
+    return_proxy: dia
+  - slug: wti-oil
+    name: WTI crude oil
+    type: commodity
+    level_symbol: FRED:DCOILWTICO
+    return_proxy: uso
+  - slug: bitcoin
+    name: Bitcoin
+    type: crypto
+    level_symbol: BTC-USD.CC
+    return_symbol: BTC-USD.CC
+  - slug: us-10y-yield
+    name: US 10-year Treasury yield
+    type: rate
+    level_symbol: FRED:DGS10
+  - slug: spy
+    name: SPDR S&P 500 ETF Trust
+    type: etf
+    ticker: SPY
+    level_symbol: SPY.US
+    return_symbol: SPY.US
+  - slug: qqq
+    name: Invesco QQQ Trust
+    type: etf
+    ticker: QQQ
+    level_symbol: QQQ.US
+    return_symbol: QQQ.US
+  - slug: dia
+    name: SPDR Dow Jones Industrial Average ETF Trust
+    type: etf
+    ticker: DIA
+    level_symbol: DIA.US
+    return_symbol: DIA.US
+  - slug: uso
+    name: United States Oil Fund
+    type: etf
+    ticker: USO
+    level_symbol: USO.US
+    return_symbol: USO.US

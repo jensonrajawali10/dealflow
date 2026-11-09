@@ -1,0 +1,1 @@
+eodhd-stock-AAPL.US.json, eodhd-crypto-BTC-USD.CC.json and fred-DGS10.csv are real responses (EODHD demo token, FRED keyless CSV), fetched 2026-11-09. eodhd-index-GSPC.INDX.json and eodhd-etf-SPY.US.json are SYNTHETIC: documented shape, illustrative numbers.

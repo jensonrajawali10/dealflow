@@ -8,6 +8,13 @@
       "when": 1794222944029,
       "tag": "0000_outstanding_the_hand",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1794240652700,
+      "tag": "0001_asset_slug",
+      "breakpoints": true
     }
   ]
 }

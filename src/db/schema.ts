@@ -38,6 +38,7 @@ export const person = pgTable('person', {
 
 export const asset = pgTable('asset', {
   id: serial('id').primaryKey(),
+  slug: text('slug').unique(), // stable key used by config/assets.yaml
   ticker: text('ticker'), // current ticker
   name: text('name').notNull(),
   type: text('type').$type<AssetType>().notNull(),
