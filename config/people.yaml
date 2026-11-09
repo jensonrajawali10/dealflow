@@ -1,10 +1,14 @@
 # DRAFT, awaiting the owner's approval (Plan 3, Task 1, step 4). No live collection runs until it is approved.
-# Built from public sources; check each role and active date before approving.
+# Built from public sources; the per-person sources and what is still unsure are in docs/decisions/people-list.md.
 #
 # active_from / active_to bound when a person's calls count: the start and end of the role, clipped to
 # 2012-01-01 at the earliest. Omit active_to for someone still in the role. Where a role changed hands
 # since 2012, the predecessor has their own entry. role / organization are as held during the active
-# period (the most recent if several). aliases are name variants used in print.
+# period (the most recent if several). aliases are name variants used in print; the matchers normalize
+# case, accents, apostrophes and hyphens, so those variants are not listed.
+#
+# Coverage is NOT complete: the chief US equity strategist seats at 15 banks are covered only where a
+# holder could be sourced. Known gaps are listed in docs/decisions/people-list.md.
 people:
   - slug: david-kostin
     name: David Kostin
@@ -72,14 +76,22 @@ people:
     organization: Barclays
     aliases: []
     active_from: 2012-01-01
-    active_to: 2014-04-01
+    active_to: 2014-04-08
+  - slug: jonathan-glionna
+    name: Jonathan Glionna
+    group: strategist
+    role: Head of US Equity Strategy
+    organization: Barclays
+    aliases: [Jon Glionna]
+    active_from: 2012-01-01
+    active_to: 2017-06-30
   - slug: maneesh-deshpande
     name: Maneesh Deshpande
     group: strategist
     role: Head of US Equity Strategy
     organization: Barclays
-    aliases: []
-    active_from: 2014-04-02
+    aliases: [Maneesh S. Deshpande]
+    active_from: 2017-07-01
     active_to: 2022-09-01
   - slug: venu-krishna
     name: Venu Krishna
@@ -101,14 +113,29 @@ people:
     role: Head of US Equity Strategy
     organization: RBC Capital Markets
     aliases: []
-    active_from: 2017-01-01
+    active_from: 2017-10-01
+  - slug: jonathan-golub
+    name: Jonathan Golub
+    group: strategist
+    role: Chief US Equity Strategist
+    organization: Seaport Research Partners (earlier UBS, RBC Capital Markets, Credit Suisse)
+    aliases: [Jon Golub]
+    active_from: 2012-01-01
   - slug: brian-belski
     name: Brian Belski
     group: strategist
     role: Chief Investment Strategist
     organization: BMO Capital Markets
-    aliases: [Brian S. Belski]
-    active_from: 2013-01-01
+    aliases: [Brian G. Belski]
+    active_from: 2012-04-23
+    active_to: 2025-10-28
+  - slug: francois-trahan
+    name: François Trahan
+    group: strategist
+    role: Chief Investment Strategist
+    organization: BMO Capital Markets
+    aliases: [Francois Trahan]
+    active_from: 2026-01-01
   - slug: john-stoltzfus
     name: John Stoltzfus
     group: strategist
@@ -116,12 +143,20 @@ people:
     organization: Oppenheimer
     aliases: [John C. Stoltzfus]
     active_from: 2012-01-01
+  - slug: david-bianco
+    name: David Bianco
+    group: strategist
+    role: Chief US Equity Strategist
+    organization: Deutsche Bank
+    aliases: [David S. Bianco, David Scott Bianco]
+    active_from: 2012-02-14
+    active_to: 2016-12-31
   - slug: binky-chadha
     name: Binky Chadha
     group: strategist
-    role: Chief Strategist
+    role: Chief US Equity Strategist until Feb 2012, Chief Global Strategist after, chief US equity and global strategist again later
     organization: Deutsche Bank
-    aliases: [Bhupinder Chadha]
+    aliases: [Bankim Chadha]
     active_from: 2012-01-01
   - slug: jason-trennert
     name: Jason Trennert
@@ -129,6 +164,51 @@ people:
     role: Chairman and Chief Investment Strategist
     organization: Strategas Securities
     aliases: []
+    active_from: 2012-01-01
+  - slug: keith-parker
+    name: Keith Parker
+    group: strategist
+    role: Head of US Equity Strategy
+    organization: UBS
+    aliases: []
+    active_from: 2017-08-01
+    active_to: 2023-06-30
+  - slug: gina-martin-adams
+    name: Gina Martin Adams
+    group: strategist
+    role: Institutional Equity Strategist (head of US equity strategy)
+    organization: Wells Fargo Securities
+    aliases: [Gina Adams]
+    active_from: 2012-01-01
+    active_to: 2017-04-23
+  - slug: chris-harvey
+    name: Chris Harvey
+    group: strategist
+    role: Head of Equity Strategy
+    organization: Wells Fargo Securities
+    aliases: [Christopher Harvey]
+    active_from: 2017-04-24
+    active_to: 2025-08-10
+  - slug: ohsung-kwon
+    name: Ohsung Kwon
+    group: strategist
+    role: Head of Equity Strategy
+    organization: Wells Fargo Securities
+    aliases: []
+    active_from: 2025-08-11
+  - slug: julian-emanuel
+    name: Julian Emanuel
+    group: strategist
+    role: Senior Managing Director, Equity, Derivatives and Quantitative Strategy
+    organization: Evercore ISI
+    aliases: []
+    active_from: 2021-12-07
+  - slug: barry-bannister
+    name: Barry Bannister
+    group: strategist
+    role: Managing Director and Chief Equity Strategist
+    organization: Stifel
+    aliases: [Barry B. Bannister]
     active_from: 2012-01-01
   - slug: jim-cramer
     name: Jim Cramer
@@ -142,7 +222,7 @@ people:
     group: tv
     role: CEO and CNBC contributor
     organization: Ritholtz Wealth Management
-    aliases: [Joshua Brown]
+    aliases: [Joshua Brown, Downtown Josh Brown]
     active_from: 2012-01-01
   - slug: stephanie-link
     name: Stephanie Link
@@ -233,7 +313,7 @@ people:
     group: tv
     role: Chief Economic Adviser
     organization: Allianz
-    aliases: [Mohamed A. El-Erian, Mohammed El-Erian]
+    aliases: [Mohamed A. El-Erian, Mohammed El-Erian, Mohamed El Erian]
     active_from: 2012-01-01
   - slug: ed-yardeni
     name: Ed Yardeni
@@ -247,7 +327,7 @@ people:
     group: tv
     role: Chief Investment Strategist
     organization: Charles Schwab
-    aliases: []
+    aliases: [Elizabeth Ann Sonders]
     active_from: 2012-01-01
   - slug: art-cashin
     name: Art Cashin
@@ -256,12 +336,13 @@ people:
     organization: UBS
     aliases: [Arthur Cashin]
     active_from: 2012-01-01
+    active_to: 2024-12-02
   - slug: kevin-oleary
     name: "Kevin O'Leary"
     group: tv
     role: Chairman
     organization: "O'Leary Ventures"
-    aliases: [Kevin O Leary]
+    aliases: [Kevin O Leary, Mr. Wonderful]
     active_from: 2012-01-01
   - slug: cathie-wood
     name: Cathie Wood
@@ -298,6 +379,14 @@ people:
     organization: Apple
     aliases: [Timothy Cook, Timothy D. Cook]
     active_from: 2012-01-01
+    active_to: 2026-08-31
+  - slug: john-ternus
+    name: John Ternus
+    group: ceo
+    role: CEO
+    organization: Apple
+    aliases: []
+    active_from: 2026-09-01
   - slug: jamie-dimon
     name: Jamie Dimon
     group: ceo
@@ -347,14 +436,22 @@ people:
     group: ceo
     role: CEO
     organization: Microsoft
-    aliases: []
+    aliases: [Satya Narayana Nadella]
     active_from: 2014-02-04
+  - slug: larry-page
+    name: Larry Page
+    group: ceo
+    role: CEO
+    organization: Google, then Alphabet
+    aliases: [Lawrence Page, Lawrence E. Page]
+    active_from: 2012-01-01
+    active_to: 2019-12-02
   - slug: sundar-pichai
     name: Sundar Pichai
     group: ceo
-    role: CEO
-    organization: Alphabet (Google)
-    aliases: []
+    role: CEO of Google, and of Alphabet from 2019-12-03
+    organization: Google and Alphabet
+    aliases: [Pichai Sundararajan]
     active_from: 2015-08-10
   - slug: jeff-bezos
     name: Jeff Bezos
@@ -400,6 +497,14 @@ people:
     organization: Goldman Sachs
     aliases: [David M. Solomon]
     active_from: 2018-10-01
+  - slug: vikram-pandit
+    name: Vikram Pandit
+    group: ceo
+    role: CEO
+    organization: Citigroup
+    aliases: [Vikram S. Pandit]
+    active_from: 2012-01-01
+    active_to: 2012-10-15
   - slug: mike-corbat
     name: Mike Corbat
     group: ceo
@@ -430,6 +535,14 @@ people:
     organization: Morgan Stanley
     aliases: [Edward Pick]
     active_from: 2024-01-01
+  - slug: mike-duke
+    name: Mike Duke
+    group: ceo
+    role: President and CEO
+    organization: Walmart
+    aliases: [Michael Duke, Michael T. Duke]
+    active_from: 2012-01-01
+    active_to: 2014-01-31
   - slug: doug-mcmillon
     name: Doug McMillon
     group: ceo
@@ -445,6 +558,14 @@ people:
     organization: Walmart
     aliases: []
     active_from: 2026-02-01
+  - slug: dan-akerson
+    name: Dan Akerson
+    group: ceo
+    role: Chairman and CEO
+    organization: General Motors
+    aliases: [Daniel Akerson, Daniel F. Akerson]
+    active_from: 2012-01-01
+    active_to: 2014-01-14
   - slug: mary-barra
     name: Mary Barra
     group: ceo
@@ -459,6 +580,14 @@ people:
     organization: Salesforce
     aliases: [Marc R. Benioff]
     active_from: 2012-01-01
+  - slug: rory-read
+    name: Rory Read
+    group: ceo
+    role: President and CEO
+    organization: AMD
+    aliases: [Rory P. Read]
+    active_from: 2012-01-01
+    active_to: 2014-10-07
   - slug: lisa-su
     name: Lisa Su
     group: ceo
@@ -466,6 +595,8 @@ people:
     organization: AMD
     aliases: [Lisa T. Su]
     active_from: 2014-10-08
+  # Iger was CEO until 2020-02-24, executive chairman until 2022-11-20 (Bob Chapek was CEO in between, see bob-chapek),
+  # then CEO again. One range because the schema allows one per person; calls in the gap were made as chairman.
   - slug: bob-iger
     name: Bob Iger
     group: ceo
@@ -473,6 +604,30 @@ people:
     organization: Walt Disney
     aliases: [Robert Iger, Robert A. Iger]
     active_from: 2012-01-01
+    active_to: 2026-03-17
+  - slug: bob-chapek
+    name: Bob Chapek
+    group: ceo
+    role: CEO
+    organization: Walt Disney
+    aliases: [Robert Chapek, Robert A. Chapek]
+    active_from: 2020-02-25
+    active_to: 2022-11-20
+  - slug: josh-damaro
+    name: "Josh D'Amaro"
+    group: ceo
+    role: CEO
+    organization: Walt Disney
+    aliases: ["Joshua D'Amaro"]
+    active_from: 2026-03-18
+  - slug: rex-tillerson
+    name: Rex Tillerson
+    group: ceo
+    role: Chairman and CEO
+    organization: Exxon Mobil
+    aliases: [Rex W. Tillerson]
+    active_from: 2012-01-01
+    active_to: 2016-12-31
   - slug: darren-woods
     name: Darren Woods
     group: ceo
