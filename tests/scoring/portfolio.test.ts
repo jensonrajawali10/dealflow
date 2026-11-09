@@ -63,12 +63,49 @@ describe('buildPortfolio', () => {
     expect(r.days).toHaveLength(5);
     expect(round2([r.days[4].value])[0]).toBeCloseTo(10000 * (52 / 50) * (51 / 52) * (53 / 51) * (54 / 53), 1);
   });
+  it('counts a position through endDate when it exits later', () => {
+    const r = buildPortfolio([positions[0]], prices, SPY, cal, '2025-01-07')!;
+    expect(r.days.map((d) => d.date)).toEqual(['2025-01-07']);
+    const withExitBefore = buildPortfolio([{ ...positions[0], exitDate: '2025-01-10' }], prices, SPY, cal, '2025-01-08')!;
+    expect(withExitBefore.days).toHaveLength(2);
+    expect(withExitBefore.days[1].value).toBeCloseTo(10000 * (52 / 50), 6);
+  });
+  it('returns null when endDate is the start date or every entry is after endDate', () => {
+    expect(buildPortfolio([positions[0]], prices, SPY, cal, '2025-01-06')).toBeNull();
+    expect(buildPortfolio([positions[2]], prices, SPY, cal, '2025-01-08')).toBeNull();
+  });
+  it('floors a wiped-out portfolio at zero with CAGR of -1', () => {
+    const wipe = lookupFrom({ ...series, [5]: [10, 25, 30, 30, 30, 30] });
+    const short = [{ callId: 9, side: -1 as const, entryDate: '2025-01-06', exitDate: null, exitReason: null, returnAssetId: 5 }];
+    const r = buildPortfolio(short, wipe, SPY, cal, '2025-01-13')!;
+    expect(r.days.every((d) => Number.isFinite(d.value) && Number.isFinite(d.inverseValue))).toBe(true);
+    expect(r.days[4].value).toBe(0);
+    expect(r.cagr).toBe(-1);
+    expect(Number.isFinite(r.gap)).toBe(true);
+  });
+  it('gives a weekend endDate the same CAGR as the Friday before it', () => {
+    const fri = buildPortfolio(positions, prices, SPY, cal, '2025-01-10')!;
+    const sat = buildPortfolio(positions, prices, SPY, cal, '2025-01-11')!;
+    expect(sat.cagr).toBe(fri.cagr);
+    expect(sat.benchmarkCagr).toBe(fri.benchmarkCagr);
+  });
+  it('can start with a row that is not an idle day', () => {
+    const b = [{ ...positions[1], exitDate: null, exitReason: null }];
+    const r = buildPortfolio(b, prices, SPY, cal, '2025-01-13')!;
+    expect(r.days[0].date).toBe('2025-01-08');
+    expect(r.days[0].value).toBeCloseTo(10500, 6);
+    expect(r.days[0].value).not.toBeCloseTo(r.days[0].benchmarkValue, 0);
+  });
   it('returns null with no positions', () => {
     expect(buildPortfolio([], prices, SPY, cal, '2025-01-13')).toBeNull();
   });
 });
 
 describe('cagr', () => {
+  it('throws on a non-positive span or start value', () => {
+    expect(() => cagr(10000, 10000, '2025-01-06', '2025-01-06')).toThrow(RangeError);
+    expect(() => cagr(0, 1, '2025-01-06', '2025-01-13')).toThrow(RangeError);
+  });
   it('doubling in ten years is 7.18% a year', () => {
     expect(cagr(10000, 20000, '2012-01-03', '2022-01-03')).toBeCloseTo(0.071763, 5);
   });
