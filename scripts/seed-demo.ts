@@ -522,7 +522,7 @@ async function seedReviewQueue(db: Db, motorsId: number) {
     .insert(person)
     .values({ slug: 'quinn-demo', name: 'Quinn Demo', group: 'congress', role: 'Demo member of Congress' })
     .returning();
-  const [demoJob] = await db.insert(job).values({ feed: 'tv', year: 2026, status: 'awaiting_review', costSoFar: 1.5, costCap: 20 }).returning();
+  const [demoJob] = await db.insert(job).values({ feed: 'tv', year: 2026, status: 'awaiting_review', costSoFar: 120, costCap: 400 }).returning();
   const when = (day: string) => new Date(`${day}T17:00:00Z`);
   const quote = (name: string, day: string) => ({
     sourceUrl: `https://example.com/demo/review/${name}`,
@@ -549,7 +549,7 @@ async function seedReviewQueue(db: Db, motorsId: number) {
     .insert(person)
     .values({ slug: 'robin-demo', name: 'Robin Demo', group: 'congress', role: 'Demo member of Congress' })
     .returning();
-  const [cleanJob] = await db.insert(job).values({ feed: 'strategist', year: 2025, status: 'awaiting_review', costSoFar: 0.8, costCap: 20 }).returning();
+  const [cleanJob] = await db.insert(job).values({ feed: 'strategist', year: 2025, status: 'awaiting_review', costSoFar: 90, costCap: 400 }).returning();
   const clean = { ...base, personId: robin.id, jobId: cleanJob.id, feed: 'strategist' } as const;
   const cleanIds: number[] = [];
   for (const [name, day, confidence] of [

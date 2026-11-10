@@ -42,20 +42,33 @@ export function normalizeForMatch(s: string): string {
   return fold(s).text.trim();
 }
 
+/** Whether a letter or a digit sits at `i` of a text (false outside it). */
+const isWordChar = (t: string, i: number) => i >= 0 && i < t.length && /[\p{L}\p{N}]/u.test(t[i]);
+
 /**
- * Whether `quote` is on the page text once both are normalized. `snippet` is about 300 characters of the page's own
- * text around the match (in its original spelling), or null when the quote is not found.
+ * Whether `quote` is on the page text once both are normalized, matched only on word boundaries (the character
+ * before the match and the one after it are not letters or digits). `span` is the matched text in the page's own
+ * spelling, with whitespace runs made single spaces; `snippet` is about 300 characters of the page's text around
+ * it. Both are null when the quote is not found.
  */
-export function quoteInText(text: string, quote: string): { found: boolean; snippet: string | null } {
+export function quoteInText(
+  text: string,
+  quote: string,
+): { found: boolean; snippet: string | null; span: string | null } {
+  const notFound = { found: false, snippet: null, span: null };
   const wanted = normalizeForMatch(quote);
-  if (wanted === '') return { found: false, snippet: null };
+  if (wanted === '') return notFound;
   const { text: folded, starts } = fold(text);
-  const at = folded.indexOf(wanted);
-  if (at < 0) return { found: false, snippet: null };
-  const last = at + wanted.length - 1;
-  const from = Math.max(0, starts[at] - SNIPPET_MARGIN);
-  const to = Math.min(text.length, starts[last] + 1 + SNIPPET_MARGIN);
-  return { found: true, snippet: text.slice(from, to).replace(/\s+/g, ' ').trim() };
+  for (let at = folded.indexOf(wanted); at >= 0; at = folded.indexOf(wanted, at + 1)) {
+    const last = at + wanted.length - 1;
+    if (isWordChar(folded, at - 1) || isWordChar(folded, last + 1)) continue;
+    const squash = (t: string) => t.replace(/\s+/g, ' ').trim();
+    const end = starts[last] + String.fromCodePoint(text.codePointAt(starts[last]) ?? 32).length;
+    const from = Math.max(0, starts[at] - SNIPPET_MARGIN);
+    const to = Math.min(text.length, end + SNIPPET_MARGIN);
+    return { found: true, snippet: squash(text.slice(from, to)), span: squash(text.slice(starts[at], end)) };
+  }
+  return notFound;
 }
 
 /**
@@ -69,5 +82,6 @@ export async function checkSource(
 ): Promise<{ fetched: boolean; found: boolean; snippet: string | null }> {
   const page = await readPage(url, deps);
   if (!page.ok) return { fetched: false, found: false, snippet: null };
-  return { fetched: true, ...quoteInText(page.text, quote) };
+  const { found, snippet } = quoteInText(page.text, quote);
+  return { fetched: true, found, snippet };
 }

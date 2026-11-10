@@ -25,7 +25,7 @@ export class RateLimitedError extends Error {
   }
 }
 
-/** The provider refused the key (401 or 403). Retrying can't help. */
+/** The provider refused the key (401 or 403), or there is no key. Retrying can't help; a run fails loudly. */
 export class ModelAuthError extends Error {
   constructor(message: string) {
     super(message);
@@ -61,7 +61,7 @@ export function openAiCompatibleModel(config: ModelConfig, deps: ModelDeps = {})
   return {
     async extract(req) {
       const key = env[config.keyEnv];
-      if (!key) throw new Error(`No model key: set the ${config.keyEnv} environment variable (see .env.example)`);
+      if (!key) throw new ModelAuthError(`No model key: set the ${config.keyEnv} environment variable (see .env.example)`);
       const clean = (text: string) => text.split(key).join('[key]').slice(0, 200);
       const body = JSON.stringify({
         model: config.model,

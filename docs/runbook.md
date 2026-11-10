@@ -25,7 +25,9 @@ Never put a real key in the repo. `.env` is git-ignored, and `.env.example` list
 | `EODHD_API_KEY` | The price job only | GitHub Actions secret, and your local `.env` for the first price load. Vercel does not need it |
 | `ADMIN_PASSWORD` and `SESSION_SECRET` | The admin area (`/admin`) | Vercel only. `SESSION_SECRET` must be at least 32 random characters. Without both, `/admin` answers 404 |
 
-`FRED_API_KEY` and `ANTHROPIC_API_KEY` in `.env.example` are not read by anything yet.
+`FRED_API_KEY` in `.env.example` is not read by anything yet.
+
+`MODEL_API_KEY` is the key of the language model that reads pages for the collection jobs. It goes in a GitHub Actions secret and in your local `.env`; Vercel does not need it. Nothing reads it until the collection jobs exist.
 
 For Supabase, use the **session pooler** connection string (Project → Connect → Session pooler), not the transaction pooler: the app uses prepared statements, which the transaction pooler breaks.
 
