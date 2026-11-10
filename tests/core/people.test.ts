@@ -36,7 +36,8 @@ function entry(slug: string, fields: Fields = {}): string {
 
 const config = (...entries: string[]) => yamlFile(`people:${entries.join('')}\n`);
 
-type PersonRow = Omit<typeof person.$inferSelect, 'id'>;
+/** The columns config/people.yaml manages (the Congress member columns belong to sync-members). */
+type PersonRow = Pick<typeof person.$inferSelect, 'slug' | 'name' | 'group' | 'role' | 'organization'>;
 
 /** The person row that entry(slug, fields) should produce. */
 const row = (slug: string, fields: Partial<PersonRow> = {}): PersonRow => ({
