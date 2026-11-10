@@ -10,7 +10,6 @@ const SITE = 'https://disclosures-clerk.house.gov';
 const USER_AGENT = 'dealflow-research/0.1';
 const PAUSE_MS = 1000; // at most about one request a second to the Clerk's site
 const LONG_TIMEOUT_MS = 300_000; // the yearly ZIP and the search page are large, and the site can be slow
-const LAST_YEAR_MISSING_FROM_ZIP = 2013; // the ZIPs hold none of 2012's PTRs and 8 of 2013's 786
 
 /** A PTR that the House Clerk lists for a filing year. */
 export type HouseFilingRef = {
@@ -20,14 +19,15 @@ export type HouseFilingRef = {
   stateDst: string; // state and district, e.g. "MI01"
   filingDate: string | null; // YYYY-MM-DD from the ZIP index; null for a filing that only the search lists
   year: number; // the filing year the Clerk lists it under, which is also its PDF's folder
-  amendment: boolean; // "PTR Amendment" in the search; the ZIP index has no such mark
+  amendment: boolean; // "PTR Amendment" in the search, the only list that marks it
   url: string; // the filing's PDF
 };
 
 /**
- * The PTRs of a filing year: the FilingType P entries of the yearly ZIP's index. For 2012 and 2013, whose PTRs
- * are missing from the ZIPs, the Clerk's search adds the rest. The search has no filing dates, and those filings
- * are scans, so only the image shows the date.
+ * The PTRs of a filing year: the FilingType P entries of the yearly ZIP's index, merged by DocID with the PTRs
+ * of the Clerk's search. Neither list is complete on its own: the ZIPs hold none of 2012's PTRs and 8 of 2013's
+ * 786, and the Clerk rebuilds them, so a build can lag the search or be cut short. A filing in both lists keeps
+ * the index's fields. The search has no filing dates, so a filing that only it lists has none.
  */
 export async function listHouseFilings(
   year: number,
@@ -49,16 +49,16 @@ export async function listHouseFilings(
     if (!refs.has(entry.docId)) refs.set(entry.docId, { ...entry, year, amendment: false, url: url(entry.docId) });
   }
 
-  if (year <= LAST_YEAR_MISSING_FROM_ZIP) {
-    await sleep(PAUSE_MS);
-    const page = await getText('House Clerk', `${SITE}/FinancialDisclosure/ViewMemberSearchResult`, `search ${year}`, {
-      ...http,
-      method: 'POST',
-      body: new URLSearchParams({ FilingYear: String(year) }),
-    });
-    for (const entry of searchPtrs(page)) {
-      if (!refs.has(entry.docId)) refs.set(entry.docId, { ...entry, filingDate: null, year, url: url(entry.docId) });
-    }
+  await sleep(PAUSE_MS);
+  const page = await getText('House Clerk', `${SITE}/FinancialDisclosure/ViewMemberSearchResult`, `search ${year}`, {
+    ...http,
+    method: 'POST',
+    body: new URLSearchParams({ FilingYear: String(year) }),
+  });
+  for (const entry of searchPtrs(page)) {
+    const listed = refs.get(entry.docId);
+    if (listed) listed.amendment ||= entry.amendment;
+    else refs.set(entry.docId, { ...entry, filingDate: null, year, url: url(entry.docId) });
   }
   return [...refs.values()];
 }
@@ -129,27 +129,29 @@ function isoDate(text: string): string | null {
 
 // ---- The PDF's text layer ----
 
-type Item = { text: string; x: number; right: number; y: number };
-type Line = { y: number; items: Item[] }; // items left to right
+/** A piece of text on a PDF page: its left and right edges and its baseline, in points from the page's bottom left. */
+export type TextItem = { text: string; x: number; right: number; y: number };
+type Line = { y: number; items: TextItem[] }; // items left to right
 
 const SAME_LINE = 2; // points: the items of one text line share a baseline
 const WORD_GAP = 1; // points: items further apart than this are separate words
 
-/** Each page's text as lines, top to bottom. */
-async function readPages(pdf: Uint8Array): Promise<Line[][]> {
+/** The text of each page of a PDF. */
+async function readPages(pdf: Uint8Array): Promise<TextItem[][]> {
   // A copy, because pdf.js may take over the buffer.
   const task = getDocument({ data: pdf.slice(), verbosity: 0 });
   try {
     const doc = await task.promise;
-    const pages: Line[][] = [];
+    const pages: TextItem[][] = [];
     for (let n = 1; n <= doc.numPages; n++) {
       const { items } = await (await doc.getPage(n)).getTextContent();
-      const texts = items.flatMap((i) =>
-        'str' in i && i.str.trim()
-          ? [{ text: i.str, x: i.transform[4], right: i.transform[4] + i.width, y: i.transform[5] }]
-          : [],
+      pages.push(
+        items.flatMap((i) =>
+          'str' in i && i.str.trim()
+            ? [{ text: i.str, x: i.transform[4], right: i.transform[4] + i.width, y: i.transform[5] }]
+            : [],
+        ),
       );
-      pages.push(toLines(texts));
     }
     return pages;
   } finally {
@@ -157,7 +159,8 @@ async function readPages(pdf: Uint8Array): Promise<Line[][]> {
   }
 }
 
-function toLines(items: Item[]): Line[] {
+/** A page's text as lines, top to bottom. */
+function toLines(items: TextItem[]): Line[] {
   const lines: Line[] = [];
   for (const item of [...items].sort((a, b) => b.y - a.y || a.x - b.x)) {
     const line = lines.at(-1);
@@ -171,7 +174,7 @@ function toLines(items: Item[]): Line[] {
 const collapse = (s: string) => s.replace(/\s+/g, ' ').trim();
 
 /** The items' text, with a space between items that stand apart. Small-caps words come in pieces that touch. */
-function joinText(items: Item[]): string {
+function joinText(items: TextItem[]): string {
   let text = '';
   let right = -Infinity;
   for (const item of items) {
@@ -201,7 +204,7 @@ function headerColumns(line: Line): Columns | null {
 /** The header's second and third lines: "Type", "Date" (of Notification Date), "Gains >" and "$200?". */
 const isHeaderTail = (line: Line) => line.items.every((i) => /^(type|date|gains\s*>|\$200\?)$/i.test(i.text.trim()));
 
-function columnOf(item: Item, c: Columns): Column {
+function columnOf(item: TextItem, c: Columns): Column {
   if (item.x < c.owner - EDGE) return 'id';
   if (item.x < c.type - EDGE) return 'asset'; // the owner code too: it sits at the start of this span
   if (item.x < c.date - EDGE) return 'type';
@@ -260,7 +263,7 @@ function tableRows(pages: Line[][]): Row[] | null {
     const c = columns!;
 
     for (const line of lines.slice(start)) {
-      const cells = new Map<Column, Item[]>();
+      const cells = new Map<Column, TextItem[]>();
       for (const item of line.items) cells.set(columnOf(item, c), [...(cells.get(columnOf(item, c)) ?? []), item]);
       const first = line.items[0];
       if (columnOf(first, c) === 'id' && !/^\d+(\s|$)/.test(first.text.trim())) return rows;
@@ -285,18 +288,16 @@ function tableRows(pages: Line[][]): Row[] | null {
 }
 
 /** A row's first line. pdf.js can join text across neighbouring columns there, which is split again here. */
-function newRow(cells: Map<Column, Item[]>, c: Columns): Row {
+function newRow(cells: Map<Column, TextItem[]>, c: Columns): Row {
   const text = (column: Column) => {
     const items = cells.get(column);
     return items ? [joinText(items)] : [];
   };
   const asset = [...(cells.get('asset') ?? [])];
   // The owner code (SP, JT, DC) starts the Owner column, left of the asset name, or is joined to the row ID
-  // before it ("2000021195 JT").
-  let owner = /^\d+\s+([a-z]{2})$/i.exec(cells.get('id')?.[0]?.text.trim() ?? '')?.[1] ?? '';
-  if (asset[0] && Math.abs(asset[0].x - c.owner) <= EDGE && /^[a-z]{2}$/i.test(asset[0].text.trim())) {
-    owner = asset.shift()!.text.trim();
-  }
+  // before it ("2000021195 JT"). Whatever text stands there is the owner cell, a known code or not.
+  let owner = /^\d+\s+(\S.*)$/.exec(cells.get('id')?.[0]?.text.trim() ?? '')?.[1] ?? '';
+  if (asset[0] && Math.abs(asset[0].x - c.owner) <= EDGE) owner = asset.shift()!.text.trim();
   // A long asset name can be joined to the type after it ("align Technology, Inc. (aLgN) [ST] P").
   let type = text('type');
   const last = asset.at(-1);
@@ -333,7 +334,7 @@ function toTrade(row: Row, rowIndex: number): RawTrade {
   // The status comes from the Filing Status line alone: Amended and Deleted rows both carry a row ID.
   const statusText = detail('Filing Status');
   const status = STATUSES[statusText.toLowerCase()];
-  if (!status) throw fail(`unknown filing status "${statusText}"`);
+  if (!status) throw fail(statusText ? `unknown filing status "${statusText}"` : 'no filing status');
 
   const assetText = collapse(row.asset.join(' '));
   const code = /\s*\[([a-z0-9]{2})\]$/i.exec(assetText);
@@ -356,8 +357,11 @@ function toTrade(row: Row, rowIndex: number): RawTrade {
   const amountRange = collapse(row.amount.join(' '));
   if (!amountRange) throw fail('no amount');
 
-  const owner = OWNERS[row.owner.toLowerCase()] ?? null;
+  const owner = OWNERS[row.owner.toLowerCase()];
+  if (!owner) throw fail(`unknown owner code "${row.owner}"`);
+
   // An option row trades the underlying stock: the Description names the side, the type column buys or sells.
+  // When the Description names both sides or neither, the row stays an [OP] row with no option.
   const description = assetTypeCode === 'OP' ? detail('Description') : '';
   const sides = [...new Set([...description.matchAll(/\b(call|put)s?\b/gi)].map((m) => m[1].toLowerCase()))];
   const action = kind === 'purchase' ? ('buy' as const) : kind === 'exchange' ? null : ('sell' as const);
@@ -388,7 +392,12 @@ const SCANNED_UNDER_CHARS = 200; // a scanned page's text layer is empty or near
  * it comes back as scanned with no trades. Throws when the text has no readable transactions table.
  */
 export async function parseHousePtr(pdf: Uint8Array): Promise<ParsedFiling> {
-  const pages = await readPages(pdf);
+  return parseHousePtrText(await readPages(pdf));
+}
+
+/** parseHousePtr for a text layer already read from the PDF, one array of text items per page. */
+export function parseHousePtrText(text: TextItem[][]): ParsedFiling {
+  const pages = text.map(toLines);
   const chars = pages.flat().reduce((n, line) => n + line.items.reduce((m, i) => m + i.text.trim().length, 0), 0);
   if (chars < SCANNED_UNDER_CHARS) return { scanned: true, amended: false, amendsDocId: null, trades: [] };
   const rows = tableRows(pages);

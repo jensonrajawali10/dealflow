@@ -29,12 +29,15 @@ What each list holds (run of 2026-11-10 with `--refresh`, which fetched every ye
 
 The Clerk rebuilds the yearly ZIPs, and a build can be incomplete. 2014's build of 7 Nov 2026 held 11 filings and no PTR; its build of 9 Nov holds 2,788 filings, 708 of them PTRs. On 9 Nov at 22:42 UTC, just before the `--refresh` run, the 2012-2024 ZIPs carried `Last-Modified: Mon, 09 Nov 2026 14:00 GMT` and 2025-2026 carried 6 Nov. Apart from 2014, every ZIP held the same content as the copy cached earlier that day.
 
-So `listHouseFilings` merges the search into every year's list. That is the rule, not an option: the search is the only list for 2012 and 2013, it holds new filings before the ZIP does, and it keeps a truncated ZIP build from dropping filings. Where the filing date comes from:
-- the ZIP, when the DocID is in it: every PTR of 2014 to 2025, 2013's 8 and 457 of 2026's 460;
-- for an electronic PTR missing from the ZIP (a filing newer than the ZIP, or one a truncated build dropped), the PDF's last line `Digitally Signed: <name> , MM/DD/YYYY`. It equals the ZIP's `FilingDate` in all 337 electronic PTRs compared, 13 of them from 2014;
-- for a scanned PTR missing from the ZIP (the 975 of 2012-2013: all 197 of 2012 and 778 of 2013's 786; also a paper filing newer than the ZIP, such as 9116399 in 2026), only the image shows it, so Plan 3 reads it.
+So `listHouseFilings` merges the search into every year's list, with each DocID once (ruling R2-13b). That is the rule, not an option: the search is the only list for 2012 and 2013, it holds new filings before the ZIP does, and it keeps a truncated ZIP build from dropping filings. A filing in both lists keeps the ZIP's names, district and filing date, and takes the search's `PTR Amendment` label.
 
-Ruling R2-13 (Task 3) narrowed this. `listHouseFilings` asks the search only for 2012 and 2013, and a filing that only the search lists comes back with `filingDate: null` and `amendment` from the `PTR Amendment` label. For 2014 on it returns the ZIP's PTRs alone, so a filing newer than the ZIP (three of 2026's 460 on 10 Nov) is listed once the Clerk rebuilds the ZIP, and a truncated build drops filings until the next one.
+The filing date that `listHouseFilings` returns:
+- the ZIP's `FilingDate`, when the DocID is in the ZIP: every PTR of 2014 to 2025, 2013's 8 and 457 of 2026's 460;
+- null for a filing that only the search lists, because the search has no filing date.
+
+Where the date of a filing that only the search lists can be read (`listHouseFilings` downloads no PDF, so it reads neither):
+- for an electronic PTR (a filing newer than the ZIP, or one a truncated build dropped), the PDF's last line `Digitally Signed: <name> , MM/DD/YYYY`. It equals the ZIP's `FilingDate` in all 337 electronic PTRs compared, 13 of them from 2014;
+- for a scanned PTR (the 975 of 2012-2013: all 197 of 2012 and 778 of 2013's 786; also a paper filing newer than the ZIP, such as 9116399 in 2026), only the image shows it, so Plan 3 reads it.
 
 The 80 amendments of 2012-2013 are separate scanned filings. Only the search's `PTR Amendment` label marks them, because `parseHousePtr` gets no text from a scan.
 
@@ -133,9 +136,9 @@ Each `{DocID}.expected.json` is the exact `ParsedFiling` that `parseHousePtr` mu
   - `ticker` is the parenthesized group ending the asset name, uppercased (`(sCHW)` gives `SCHW`; `(BRK.B)` keeps its dot), or null;
   - `assetTypeCode` is uppercased (`[sT]` gives `ST`), null in layout A;
   - dates are `YYYY-MM-DD`;
-  - `owner` maps `SP`, `JT`, `DC`, blank to spouse, joint, dependent, self;
+  - `owner` maps `SP`, `JT`, `DC`, blank to spouse, joint, dependent, self, whatever the code's case; any other text in the Owner column makes `parseHousePtr` throw;
   - `kind` maps `P`, `S`, `S (partial)`, `E` to purchase, sale, partial_sale, exchange;
-  - `option`, for `[OP]` rows, takes the side (call or put) from the Description and the action from the type (P buy, S sell).
+  - `option`, for `[OP]` rows, takes the side (call or put) from the Description and the action from the type (P buy, S sell). When the Description names both sides or neither, `option` is null and `assetTypeCode` stays `OP`.
 - `amountRange` is the Amount column's text, whitespace collapsed. `rowIndex` counts rows in PDF order from 0.
 - A trade's `status` is its Filing Status (`new`, `amended` or `deleted`), and `amended` is true only when the status is `amended`. Neither is inferred from the row ID, which Deleted rows carry too.
 
