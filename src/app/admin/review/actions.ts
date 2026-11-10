@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { getDraftDetail, jobStatus, nextWaitingId } from '@/admin/queries';
 import { parsePatch, readValues, type FormValues } from '@/admin/review-form';
 import { logOut, requireAdmin } from '@/admin/session';
-import { CallValidationError } from '@/core/calls';
+import { CallValidationError, type Conn } from '@/core/calls';
 import { UnknownPersonError, DraftNotPublishableError, IncompleteDraftError } from '@/review/publish';
 import { DraftNotReviewableError, InvalidReviewError, reviewDraft } from '@/review/review';
 import { finalizeJob } from '@/review/sampling';
@@ -32,7 +32,7 @@ export async function decideDraft(draftId: number, _previous: DecisionState, for
 
   const decision = DECISIONS.find((d) => d === form.get('decision'));
   if (!decision) return back('Choose Approve, Save fix and publish, or Reject.');
-  let patch;
+  let patch: Parameters<typeof reviewDraft>[3];
   if (decision === 'fix') {
     const parsed = parsePatch(values);
     if (!parsed.ok) return back(parsed.error);
@@ -42,9 +42,13 @@ export async function decideDraft(draftId: number, _previous: DecisionState, for
   const db = siteDb();
   const jobId = await jobOf(draftId);
   try {
-    await reviewDraft(db, draftId, decision, patch, note);
-    // The last sampled draft of a job in review closes the job: a clean sample publishes the rest, a bad one sends it back.
-    if (jobId !== null && (await jobStatus(db, jobId)) === 'awaiting_review') await finalizeJob(db, jobId);
+    // One transaction: the last sampled draft of a job in review closes the job (a clean sample publishes the rest, a
+    // bad one sends it back), and if closing fails the decision is undone too, so the reviewer can simply decide again.
+    const conn: Conn = db;
+    await conn.transaction(async (tx) => {
+      await reviewDraft(tx, draftId, decision, patch, note);
+      if (jobId !== null && (await jobStatus(tx, jobId)) === 'awaiting_review') await finalizeJob(tx, jobId);
+    });
   } catch (err) {
     if (KNOWN.some((known) => err instanceof known)) return back((err as Error).message);
     throw err;

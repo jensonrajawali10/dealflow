@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import type { Conn } from '@/core/calls';
 import type { Db } from '../db/client';
 import { asset, draft, job, person, source } from '../db/schema';
 
@@ -68,7 +69,7 @@ export async function getOverview(db: Db): Promise<Overview> {
 }
 
 /** The status of a job, or null when there is no such job. */
-export async function jobStatus(db: Db, jobId: number): Promise<string | null> {
+export async function jobStatus(db: Db | Conn, jobId: number): Promise<string | null> {
   const [row] = await db.select({ status: job.status }).from(job).where(eq(job.id, jobId));
   return row?.status ?? null;
 }
