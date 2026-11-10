@@ -6,6 +6,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   serial,
   text,
   timestamp,
@@ -220,10 +221,13 @@ export const changeLog = pgTable('change_log', {
   reason: text('reason').notNull(),
 });
 
+/**
+ * One row per person and trading day. The pair is the key: the nightly job replaces each person's rows, so a
+ * serial id would be used up by the re-inserts.
+ */
 export const portfolioDaily = pgTable(
   'portfolio_daily',
   {
-    id: serial('id').primaryKey(),
     personId: integer('person_id')
       .notNull()
       .references(() => person.id),
@@ -232,7 +236,7 @@ export const portfolioDaily = pgTable(
     benchmarkValue: doublePrecision('benchmark_value').notNull(),
     inverseValue: doublePrecision('inverse_value').notNull(),
   },
-  (t) => [uniqueIndex('portfolio_daily_person_date_uq').on(t.personId, t.date)],
+  (t) => [primaryKey({ columns: [t.personId, t.date] })],
 );
 
 export const personStats = pgTable('person_stats', {

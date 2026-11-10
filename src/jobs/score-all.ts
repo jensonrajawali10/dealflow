@@ -61,6 +61,7 @@ const STATS_SET = fromInserted(personStats, ['personId']);
  * - their person_stats row, upserted.
  * Calls, assets and prices are loaded once, and each person is written in one transaction. Running it again on the
  * same data changes nothing, price_gap_log included.
+ * With no trading day up to `today` (no SPY price loaded yet) it throws before scoring anyone.
  * Assets: a return proxy (R5b), the S&P 500 tracker flag for any ticker the asset has had (R5f, R5f-b), and a last
  * price date for one that stopped trading: its delisting date, or a gap of more than 10 trading days, which is logged.
  * A person whose portfolio meets corrupt prices is logged and stored without one. Any other error is logged and the
@@ -68,6 +69,9 @@ const STATS_SET = fromInserted(personStats, ['personId']);
  */
 export async function scoreAll(db: Db, today: string): Promise<{ calls: number; people: number }> {
   const cal = await loadCalendar(db, today);
+  if (cal.lastDay() === null) {
+    throw new Error(`scoreAll: no prices loaded up to ${today}: run the price job first (npm run job:load-prices)`);
+  }
   const spy = await resolveAsset(db, { ticker: 'SPY', on: today });
   if (!spy) throw new Error(`scoreAll: SPY asset not found on ${today}`);
   const people = await db.select().from(person).orderBy(asc(person.id));

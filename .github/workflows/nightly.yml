@@ -17,6 +17,7 @@ concurrency:
 jobs:
   score:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -24,6 +25,10 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # The jobs expect the latest tables: apply any new migration first.
+      - run: npm run db:migrate
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
       - run: npm run job:load-prices && npm run job:score-all
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}

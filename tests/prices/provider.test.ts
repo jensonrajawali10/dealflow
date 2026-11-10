@@ -65,6 +65,11 @@ test('EODHD throws a clear error on other failures and when the key is missing',
   }
 });
 
+test('.env.example lists the price key the provider reads, with no value', () => {
+  const lines = readFileSync('.env.example', 'utf8').split(/\r?\n/);
+  expect(lines.filter((l) => /^(EODHD|TIINGO|POLYGON)_API_KEY/.test(l))).toEqual(['EODHD_API_KEY=']);
+});
+
 test('FRED parses the CSV, skips missing values and sets adjClose = close', async () => {
   const fetchFn = vi.fn<typeof fetch>(async () => reply(fixture('fred-DGS10.csv')));
   const provider = fredProvider({ fetchFn, sleep: noSleep });

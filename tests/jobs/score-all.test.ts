@@ -14,8 +14,20 @@ import {
   prices,
 } from '../../src/db/schema';
 import { scoreAll } from '../../src/jobs/score-all';
+import type * as Portfolio from '../../src/scoring/portfolio';
 import { tradeMadeAt } from '../../src/scoring/threads';
 import { createTestDb } from '../helpers/db';
+
+/** One test's injected fault: building the portfolio that holds this call throws a TypeError. Null: no fault. */
+const fault = vi.hoisted(() => ({ callId: null as number | null }));
+vi.mock('../../src/scoring/portfolio', async (importOriginal) => {
+  const real = await importOriginal<typeof Portfolio>();
+  const buildPortfolio: typeof real.buildPortfolio = (positions, ...rest) => {
+    if (positions.some((p) => p.callId === fault.callId)) throw new TypeError('sample fault while building the portfolio');
+    return real.buildPortfolio(positions, ...rest);
+  };
+  return { ...real, buildPortfolio };
+});
 
 /** Prices by date: one number when close = adj_close, else [close, adj_close]. */
 type Prices = Record<string, number | [number, number]>;
@@ -67,21 +79,12 @@ const steady = (dates: string[], price: number, except: Prices = {}): Prices => 
 const step = (dates: string[], from: string, before: number, after: number): Prices =>
   Object.fromEntries(dates.map((d) => [d, d < from ? before : after]));
 
-/** Everything scoreAll writes. portfolio_daily rows are replaced on every run, so their serial ids are left out. */
+/** Everything scoreAll writes. */
 async function tables(db: Db) {
   return {
     call: await db.select().from(call).orderBy(asc(call.id)),
     outcome: await db.select().from(outcome).orderBy(asc(outcome.callId)),
-    portfolioDaily: await db
-      .select({
-        personId: portfolioDaily.personId,
-        date: portfolioDaily.date,
-        value: portfolioDaily.value,
-        benchmarkValue: portfolioDaily.benchmarkValue,
-        inverseValue: portfolioDaily.inverseValue,
-      })
-      .from(portfolioDaily)
-      .orderBy(asc(portfolioDaily.personId), asc(portfolioDaily.date)),
+    portfolioDaily: await db.select().from(portfolioDaily).orderBy(asc(portfolioDaily.personId), asc(portfolioDaily.date)),
     personStats: await db.select().from(personStats).orderBy(asc(personStats.personId)),
     priceGapLog: await db.select().from(priceGapLog).orderBy(asc(priceGapLog.id)),
   };
@@ -98,6 +101,7 @@ const daysOf = (db: Db, personId: number) =>
 
 afterEach(() => {
   vi.restoreAllMocks();
+  fault.callId = null;
 });
 
 describe('scoreAll', () => {
@@ -491,5 +495,110 @@ describe('scoreAll', () => {
     expect(await outcomeOf(db, brokenClaim)).toBeUndefined();
     expect(await statsOf(db, broken)).toBeUndefined();
     expect(error.mock.calls.map((c) => String(c[0])).join('\n')).toMatch(new RegExp(`person ${broken}\\b`));
+  });
+
+  it('fails on a fault in the scoring step that is not corrupt prices, without storing that person', async () => {
+    const db = await createTestDb();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const dates = weekdays('2025-01-02', '2025-01-10');
+    await addSpy(db, steady(dates, 100));
+    const stock = await addAsset(db, { ticker: 'SSS', name: 'Sigma Corp', type: 'stock' }, steady(dates, 10));
+    const hit = await addPerson(db, 'sample-pundit', 'tv');
+    const fine = await addPerson(db, 'sample-strategist', 'strategist');
+    const madeAt = new Date('2025-01-02T15:00:00-05:00'); // enters 2025-01-03
+    const buy = (personId: number) => addCall(db, { personId, assetId: stock, type: 'stance', direction: 'bullish', madeAt });
+    const hitCall = await buy(hit);
+    const fineCall = await buy(fine);
+    fault.callId = hitCall;
+
+    await expect(scoreAll(db, '2025-01-10')).rejects.toThrow(new RegExp(`1 of 2 people failed \\(ids ${hit}\\)`));
+    // Not taken for corrupt prices, which would store the person without a portfolio.
+    expect(await statsOf(db, hit)).toBeUndefined();
+    expect(await outcomeOf(db, hitCall)).toBeUndefined();
+    expect(await daysOf(db, hit)).toEqual([]);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(String(error.mock.calls[0][0])).toMatch(new RegExp(`person ${hit}\\b.* not stored`));
+    expect(error.mock.calls[0][1]).toBeInstanceOf(TypeError);
+    // The next person is still stored.
+    expect(await outcomeOf(db, fineCall)).toMatchObject({ verdict: 'open', entryDate: '2025-01-03' });
+    expect(await daysOf(db, fine)).toHaveLength(5);
+  });
+
+  it('stores a person without calls with empty stats and nothing else', async () => {
+    const db = await createTestDb();
+    const dates = weekdays('2025-01-02', '2025-01-10');
+    await addSpy(db, steady(dates, 100));
+    const stock = await addAsset(db, { ticker: 'SSS', name: 'Sigma Corp', type: 'stock' }, steady(dates, 10));
+    const silent = await addPerson(db, 'sample-strategist', 'strategist'); // scored first, with nothing to score
+    const pundit = await addPerson(db, 'sample-pundit', 'tv');
+    const buy = await addCall(db, {
+      personId: pundit,
+      assetId: stock,
+      type: 'stance',
+      direction: 'bullish',
+      madeAt: new Date('2025-01-02T15:00:00-05:00'),
+    });
+
+    expect(await scoreAll(db, '2025-01-10')).toEqual({ calls: 1, people: 2 });
+    expect(await statsOf(db, silent)).toEqual({
+      personId: silent,
+      group: 'strategist',
+      cagr: null,
+      benchmarkCagr: null,
+      gap: null,
+      inverseGap: null,
+      hitRate: null,
+      closedScored: 0,
+      scorableCalls: 0,
+      allCalls: 0,
+      scorableShare: null,
+      avgMissPct: null,
+      deadlinesMoved: 0,
+      resolvedClaims: 0,
+      claimWilson: null,
+      spanDays: 0,
+      eligible: false,
+    });
+    const after = await tables(db);
+    expect(after.outcome.map((o) => o.callId)).toEqual([buy]);
+    expect(after.portfolioDaily.map((d) => d.personId)).toEqual([pundit, pundit, pundit, pundit, pundit]);
+  });
+
+  it('refuses to score while no price is loaded, and writes nothing', async () => {
+    const db = await createTestDb();
+    await addSpy(db, { '2025-01-13': 100 }); // SPY is known, but has no price up to the day scored
+    const stock = await addAsset(db, { ticker: 'SSS', name: 'Sigma Corp', type: 'stock' });
+    const pundit = await addPerson(db, 'sample-pundit', 'tv');
+    await addCall(db, {
+      personId: pundit,
+      assetId: stock,
+      type: 'stance',
+      direction: 'bullish',
+      madeAt: new Date('2025-01-02T15:00:00-05:00'),
+    });
+    const before = await tables(db);
+
+    await expect(scoreAll(db, '2025-01-10')).rejects.toThrow(/no prices loaded up to 2025-01-10.*run the price job first/);
+    expect(await tables(db)).toEqual(before);
+  });
+
+  it('leaves one portfolio row per person and date when run twice in a row, and again the next night', async () => {
+    const db = await createTestDb();
+    const dates = weekdays('2025-01-02', '2025-01-10');
+    await addSpy(db, steady(dates, 100));
+    const stock = await addAsset(db, { ticker: 'SSS', name: 'Sigma Corp', type: 'stock' }, steady(dates, 10));
+    const people = [await addPerson(db, 'sample-pundit', 'tv'), await addPerson(db, 'sample-strategist', 'strategist')];
+    for (const personId of people) {
+      // Enters 2025-01-03: the portfolio's first row is the next trading day, 2025-01-06.
+      await addCall(db, { personId, assetId: stock, type: 'stance', direction: 'bullish', madeAt: new Date('2025-01-02T15:00:00-05:00') });
+    }
+    const keys = async () => (await tables(db)).portfolioDaily.map((d) => [d.personId, d.date]);
+    const expected = (days: string[]) => people.flatMap((personId) => days.map((date) => [personId, date]));
+
+    await scoreAll(db, '2025-01-09');
+    await scoreAll(db, '2025-01-09');
+    expect(await keys()).toEqual(expected(['2025-01-06', '2025-01-07', '2025-01-08', '2025-01-09']));
+    await scoreAll(db, '2025-01-10');
+    expect(await keys()).toEqual(expected(['2025-01-06', '2025-01-07', '2025-01-08', '2025-01-09', '2025-01-10']));
   });
 });
