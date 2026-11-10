@@ -50,16 +50,18 @@ it('the workflow runs daily at 12:00 UTC or by hand, one run at a time, for at m
   expect(steps.find((s) => s.uses === 'actions/setup-node@v5')?.with).toMatchObject({ 'node-version': 24 });
 });
 
-it('the workflow migrates, syncs the members, then imports, with the database URL as its only secret', () => {
-  const commands = ['npm ci', 'npm run db:migrate', 'npm run job:sync-members', 'npm run job:import-congress'];
-  const [install, migrate, members, importing] = commands.map(stepRunning);
+it('the workflow migrates, syncs the members and the securities, then imports, with the database URL as its only secret', () => {
+  const commands = ['npm ci', 'npm run db:migrate', 'npm run job:sync-members', 'npm run job:sync-securities', 'npm run job:import-congress'];
+  const [install, migrate, members, securities, importing] = commands.map(stepRunning);
   expect(install).toBeGreaterThan(-1);
   expect(migrate).toBeGreaterThan(install);
   expect(members).toBeGreaterThan(migrate);
+  expect(securities).toBeGreaterThan(migrate);
   expect(importing).toBeGreaterThan(members);
+  expect(importing).toBeGreaterThan(securities);
   const secrets = readFileSync(WORKFLOW, 'utf8').match(/secrets\.\w+/g) ?? [];
   expect([...new Set(secrets)]).toEqual(['secrets.DATABASE_URL']);
-  for (const i of [migrate, members, importing]) expect(steps[i].env).toEqual({ DATABASE_URL: '${{ secrets.DATABASE_URL }}' });
+  for (const i of [migrate, members, securities, importing]) expect(steps[i].env).toEqual({ DATABASE_URL: '${{ secrets.DATABASE_URL }}' });
   const scripts = JSON.parse(readFileSync('package.json', 'utf8')).scripts as Record<string, string>;
   expect(scripts['job:import-congress']).toBe('tsx --env-file-if-exists=.env src/jobs/import-congress.ts');
 });

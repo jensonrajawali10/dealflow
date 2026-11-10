@@ -35,6 +35,10 @@ jobs:
       - run: npm run job:sync-members
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      # Congress trades name thousands of tickers: refresh the list of US stocks and ETFs before matching them.
+      - run: npm run job:sync-securities
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
       - run: npm run job:import-congress
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}

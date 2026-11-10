@@ -1,0 +1,24 @@
+Symbol|Security Name|Market Category|Test Issue|Financial Status|Round Lot Size|ETF|NextShares
+AAAP|Pacer Barings CLO Market Flex ETF|G|N|N|100|Y|N
+AACIU|Armada Acquisition Corp. III - Units|G|N|N|100|N|N
+AACIW|Armada Acquisition Corp. III - Warrant|G|N|N|100|N|N
+AACPR|Apogee Acquisition Corp - Rights|G|N|N|100|N|N
+AADR|AdvisorShares Dorsey Wright ADR ETF|G|N|N|100|Y|N
+AAPG|Ascentage Pharma Group International - American Depository Shares|G|N|N|100|N|N
+AAPL|Apple Inc. - Common Stock|Q|N|N|40|N|N
+ADAMG|Adamas Trust, Inc. - 9.125% Senior Notes Due 2030|Q|N|N|100|N|N
+ADAML|Adamas Trust, Inc. - 6.875% Series F Fixed-to-Floating Rate Cumulative Redeemable Preferred Stock, $0.01 par value per share|Q|N|N|100|N|N
+AGMB|AgomAb Therapeutics NV - ADRs representing one common share.|Q|N|N|100|N|N
+ARCC|Ares Capital Corporation - Closed End Fund|Q|N|N|100|N|N
+ASML|ASML Holding N.V. - New York Registry Shares|Q|N|N|10|N|N
+BANFP|BancFirst Corporation - 7.2% Cumulative Trust Preferred Securities|Q|N|N|100|N|N
+BHFAL|Brighthouse Financial, Inc. - Junior Subordinated Debentures due 2058|Q|N|N|100|N|N
+CRON|Cronos Group Inc. - Common Share|G|N|N|100|N|N
+DOO|BRP Inc. - Common Subordinate Voting Shares|Q|N|N|100|N|N
+GOOGL|Alphabet Inc. - Class A Common Stock|Q|N|N|40|N|N
+MSFT|Microsoft Corporation - Common Stock|Q|N|N|40|N|N
+QQQ|Invesco QQQ Trust, Series 1|G|N|N|40|Y|N
+ZVZZT|NASDAQ TEST STOCK|G|Y|N|100|N|N
+ZYME|Zymeworks Inc. - Common Stock|Q|N|N|100|N|N
+NXSHR|Example NextShares Fund - Class A Shares|G|N|N|100|N|Y
+File Creation Time: 1109202621:31|||||||

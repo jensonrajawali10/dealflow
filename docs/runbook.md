@@ -45,6 +45,7 @@ For Supabase, use the **session pooler** connection string (Project → Connect 
 | Workflow | When | What it does |
 |---|---|---|
 | Nightly scoring (`.github/workflows/nightly.yml`) | Monday to Friday, 23:30 UTC | Applies new migrations, loads the day's prices, rescores every call, rebuilds every portfolio and leaderboard number |
+| Congress import (`.github/workflows/congress.yml`) | Daily, 12:00 UTC | Applies new migrations, refreshes the members of Congress and the list of US stocks and ETFs, then imports the House filings of the last 14 days |
 | Link check (`.github/workflows/links.yml`) | Daily, 06:00 UTC | Checks every source link. A broken one makes the site show the archived copy |
 
 GitHub switches scheduled workflows off after 60 days with no activity in the repo. If the scores stop updating, open the Actions tab and re-enable the workflow.
@@ -58,9 +59,19 @@ From GitHub: Actions → pick the workflow → Run workflow.
 From this folder, against whatever `DATABASE_URL` is in `.env`:
 
 - `npm run db:migrate`: apply database changes
-- `npm run job:load-prices`: load prices up to today
+- `npm run job:sync-securities`: refresh the list of US stocks and ETFs (see below)
+- `npm run job:load-prices`: load prices up to today, for the assets in use only
 - `npm run job:score-all`: rescore everything. Safe to run twice: the second run changes nothing
 - `npm run job:check-links`: check source links
+
+## The list of US stocks and ETFs
+
+`npm run job:sync-securities` downloads Nasdaq's two free symbol files (`nasdaqlisted.txt`, `otherlisted.txt` on nasdaqtrader.com, no key) and adds every listed stock and ETF to the asset table, so a Congress trade can be matched to its ticker. It runs in the Congress import workflow before the import. It prints how many it added, renamed and left alone, and how many it dropped and why. Running it twice changes nothing.
+
+- It keeps common stock, ordinary and class shares, ADRs and ETFs. It drops test issues, preferreds, units, warrants, rights, notes, debentures, bonds and closed-end funds. When unsure it drops: a missing security only sends a trade to review, a wrong one would mis-score it.
+- It refuses to run, and changes nothing, if fewer than 3,000 securities come out of the files. That means a broken download.
+- Securities nobody has traded get no prices. The nightly price job only loads config assets and assets some call refers to, so the nightly load stays small.
+- Known limits: companies that no longer trade (Twitter, Activision) are not in the list, so their trades stay in review until the price provider's delisted list can be loaded (needs the paid key). A company that changed ticker (FB to META) only resolves under its current symbol. The price symbol (`BRK.B` becomes `BRK-B.US`) follows EODHD's convention but has not been checked against the live API yet.
 
 ## Local development
 

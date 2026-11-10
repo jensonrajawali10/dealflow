@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 import { resolveAsset } from '../../src/core/assets';
 import { asset, assetTicker, call, person, prices } from '../../src/db/schema';
-import { loadPrices, syncAssetsConfig } from '../../src/prices/load';
+import { assetIdsInUse, loadPrices, syncAssetsConfig } from '../../src/prices/load';
 import type { PriceBar, PriceProvider } from '../../src/prices/providers/types';
 import { createTestDb } from '../helpers/db';
 
@@ -134,4 +134,41 @@ test('loadPrices inserts large histories in chunks', async () => {
   const main = fake({ 'SPY.US': bars });
   const r = await loadPrices(db, { provider: main.provider, fred: fake({}).provider }, { until: '2030-01-01' });
   expect(r.inserted).toBe(4500);
+});
+
+test('the price job asks for prices only for config assets and assets with a call', async () => {
+  const db = await createTestDb();
+  await syncAssetsConfig(db);
+  const listed = async (ticker: string) => {
+    const [a] = await db
+      .insert(asset)
+      .values({ ticker, name: `${ticker} Inc.`, type: 'stock', levelSymbol: `${ticker}.US`, returnSymbol: `${ticker}.US` })
+      .returning();
+    await db.insert(assetTicker).values({ assetId: a.id, ticker, validFrom: null, validTo: null });
+    return a;
+  };
+  const idle = await listed('IDLE');
+  const traded = await listed('TRADE');
+  const config = (await db.select().from(asset)).filter((a) => a.slug !== null).map((a) => a.id);
+  const run = async () => {
+    const main = fake({});
+    await loadPrices(db, { provider: main.provider, fred: fake({}).provider }, { until: '2024-01-10', assetIds: await assetIdsInUse(db) });
+    return main.calls.map((c) => c.symbol);
+  };
+
+  expect(new Set(await assetIdsInUse(db))).toEqual(new Set(config));
+  const before = await run();
+  expect(before).toContain('SPY.US');
+  expect(before).not.toContain('IDLE.US');
+  expect(before).not.toContain('TRADE.US');
+
+  const [p] = await db.insert(person).values({ slug: 'p', name: 'P', group: 'congress' }).returning();
+  const madeAt = new Date('2024-01-02T17:00:00Z');
+  await db.insert(call).values({ personId: p.id, assetId: traded.id, madeAt, type: 'trade' });
+  await db.insert(call).values({ personId: p.id, assetId: traded.id, madeAt, type: 'trade' }); // two calls, one asset
+  const after = await run();
+  expect(after).toContain('TRADE.US');
+  expect(after).not.toContain('IDLE.US');
+  expect(new Set(await assetIdsInUse(db))).toEqual(new Set([...config, traded.id]));
+  expect(idle.id).not.toBe(traded.id);
 });

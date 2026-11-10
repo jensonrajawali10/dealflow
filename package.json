@@ -11,6 +11,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --env-file-if-exists=.env scripts/migrate.ts",
     "job:sync-members": "tsx --env-file-if-exists=.env src/jobs/sync-members.ts",
+    "job:sync-securities": "tsx --env-file-if-exists=.env src/jobs/sync-securities.ts",
     "job:import-congress": "tsx --env-file-if-exists=.env src/jobs/import-congress.ts",
     "job:load-prices": "tsx --env-file-if-exists=.env src/jobs/load-prices.ts",
     "job:score-all": "tsx --env-file-if-exists=.env src/jobs/score-all.ts",

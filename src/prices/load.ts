@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
-import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { parse } from 'yaml';
 import { z } from 'zod';
 import { ASSET_TYPES } from '../core/types';
 import type { Db } from '../db/client';
-import { asset, assetTicker, prices } from '../db/schema';
+import { asset, assetTicker, call, prices } from '../db/schema';
 import type { PriceProvider } from './providers/types';
 
 const START = '2011-12-01';
@@ -87,6 +87,16 @@ async function symbolFor(db: Db, a: AssetRow): Promise<string | null> {
     .limit(1);
   const ticker = t?.ticker ?? a.ticker;
   return ticker ? `${ticker}.US` : null;
+}
+
+/**
+ * The assets worth downloading prices for: config assets (slug set) plus every asset at least one call refers to.
+ * The asset table also holds the whole US stock and ETF list (about 9,000 rows), which nobody has called yet.
+ */
+export async function assetIdsInUse(db: Db): Promise<number[]> {
+  const config = await db.select({ id: asset.id }).from(asset).where(isNotNull(asset.slug));
+  const called = await db.selectDistinct({ id: call.assetId }).from(call).where(isNotNull(call.assetId));
+  return [...new Set([...config.map((r) => r.id), ...called.map((r) => r.id!)])];
 }
 
 const REL_TOL = 1e-6;
