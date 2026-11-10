@@ -61,6 +61,18 @@ type Parsed = { ok: true; patch: ReviewPatch } | { ok: false; error: string };
 /** A field that can't be read; its message goes back to the reviewer. */
 class FieldError extends Error {}
 
+/** Whether the year, month and day exist (2025-02-30 would roll into March). */
+const realDay = (y: number, m: number, d: number) => {
+  const t = new Date(Date.UTC(y, m - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
+};
+const dayOk = (t: string) => realDay(Number(t.slice(0, 4)), Number(t.slice(5, 7)), Number(t.slice(8, 10)));
+
+/** The choices for a select: the stored value is always one of them, so a fix never clears a value the list doesn't know. */
+export function optionsWith(options: readonly string[], current: string): string[] {
+  return current === '' || options.includes(current) ? [...options] : [...options, current];
+}
+
 const blank = (s: string) => s.trim() === '';
 const text = (s: string) => (blank(s) ? null : s.trim());
 const id = (s: string, label: string): number | null => {
@@ -71,7 +83,7 @@ const id = (s: string, label: string): number | null => {
 const instant = (s: string, label: string): Date | null => {
   if (blank(s)) return null;
   const t = s.trim();
-  if (!ISO_INSTANT.test(t) || Number.isNaN(Date.parse(t))) throw new FieldError(`${label} must look like 2025-01-10T16:00:00Z.`);
+  if (!ISO_INSTANT.test(t) || Number.isNaN(Date.parse(t)) || !dayOk(t)) throw new FieldError(`${label} must look like 2025-01-10T16:00:00Z.`);
   return new Date(t);
 };
 const oneOf = <T extends string>(s: string, options: readonly T[], label: string): T | null => {
@@ -87,7 +99,7 @@ const number = (s: string, label: string): number | null => {
 const day = (s: string, label: string): string | null => {
   if (blank(s)) return null;
   const t = s.trim();
-  if (!DAY.test(t) || Number.isNaN(Date.parse(t))) throw new FieldError(`${label} must look like 2026-01-31.`);
+  if (!DAY.test(t) || Number.isNaN(Date.parse(t)) || !dayOk(t)) throw new FieldError(`${label} must look like 2026-01-31.`);
   return t;
 };
 

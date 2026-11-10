@@ -121,6 +121,21 @@ test('a refused fix shows a plain message and keeps what was typed', async ({ pa
   await expect(main.getByRole('alert')).toContainText('changes nothing');
 });
 
+test('a fix the publish refuses (a three-sentence quote) shows the message and keeps the input', async ({ page }) => {
+  await logIn(page);
+  await openFirstDraft(page, 'fix-me');
+  const main = page.getByRole('main');
+  const long = 'Demo one. Demo two. Demo three.';
+  await main.getByLabel('Exact quote (at most 2 sentences)').fill(long);
+  await main.getByLabel('Direction').selectOption('bearish');
+  await main.getByRole('button', { name: 'Save fix and publish' }).click();
+  await expect(main.getByRole('alert')).toHaveText('The excerpt has 3 sentences; at most 2 are allowed');
+  await expect(main.getByLabel('Exact quote (at most 2 sentences)')).toHaveValue(long);
+  await expect(main.getByLabel('Direction')).toHaveValue('bearish');
+  await page.goto('/admin/review'); // nothing was written: the draft still waits
+  await expect(row(page, /^tv 2026/)).toContainText('2 of 4');
+});
+
 test('a fix publishes the corrected draft and counts as wrong when a scored field changed', async ({ page }) => {
   await logIn(page);
   await openFirstDraft(page, 'fix-me');

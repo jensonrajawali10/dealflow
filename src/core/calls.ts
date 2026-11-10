@@ -28,6 +28,9 @@ export type NewCall = {
   source: NewSource;
 };
 
+/** insertCall or updateCall refused the call's fields or source; the message says what is wrong. */
+export class CallValidationError extends Error {}
+
 /** A correction for updateCall: a field left out or set to undefined stays as it is, and null clears it. */
 export type CallPatch = { [K in keyof NewCall]?: NewCall[K] | null };
 
@@ -216,20 +219,20 @@ function validateFields(c: PatchedFields): asserts c is ValidFields {
   const unset = REQUIRED_FIELDS.filter((k) => c[k] === null || c[k] === undefined);
   // deadlineMoved can't be cleared either, but a new call may leave it out: the column defaults to false.
   if (c.deadlineMoved === null) unset.push('deadlineMoved');
-  if (unset.length > 0) throw new Error(`A call needs ${unset.join(', ')}`);
+  if (unset.length > 0) throw new CallValidationError(`A call needs ${unset.join(', ')}`);
   const type = c.type as CallType;
   const missing = REQUIRED_BY_TYPE[type].filter((k) => isBlank(c[k]));
-  if (missing.length > 0) throw new Error(`A ${type} call needs ${missing.join(', ')}`);
+  if (missing.length > 0) throw new CallValidationError(`A ${type} call needs ${missing.join(', ')}`);
 }
 
 function validateSource(s: NewSource): void {
-  if (isBlank(s.url)) throw new Error('A call needs the URL of its source');
-  if (isBlank(s.archivedUrl)) throw new Error('A call needs an archived URL of its source');
-  if (!isWebUrl(s.url)) throw new Error('The source URL must be an http or https link');
-  if (!isWebUrl(s.archivedUrl)) throw new Error('The archived URL must be an http or https link');
+  if (isBlank(s.url)) throw new CallValidationError('A call needs the URL of its source');
+  if (isBlank(s.archivedUrl)) throw new CallValidationError('A call needs an archived URL of its source');
+  if (!isWebUrl(s.url)) throw new CallValidationError('The source URL must be an http or https link');
+  if (!isWebUrl(s.archivedUrl)) throw new CallValidationError('The archived URL must be an http or https link');
   const sentences = countSentences(s.excerpt);
   if (sentences > MAX_EXCERPT_SENTENCES) {
-    throw new Error(`The excerpt has ${sentences} sentences; at most ${MAX_EXCERPT_SENTENCES} are allowed`);
+    throw new CallValidationError(`The excerpt has ${sentences} sentences; at most ${MAX_EXCERPT_SENTENCES} are allowed`);
   }
 }
 

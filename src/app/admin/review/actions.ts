@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { getDraftDetail, nextWaitingId } from '@/admin/queries';
 import { parsePatch, readValues, type FormValues } from '@/admin/review-form';
 import { logOut, requireAdmin } from '@/admin/session';
+import { CallValidationError } from '@/core/calls';
 import { UnknownPersonError, DraftNotPublishableError, IncompleteDraftError } from '@/review/publish';
 import { DraftNotReviewableError, InvalidReviewError, reviewDraft } from '@/review/review';
 import { siteDb } from '@/site/db';
@@ -14,7 +15,7 @@ const DECISIONS = ['approve', 'fix', 'reject'] as const;
 const NOTE_MAX = 2000;
 
 /** Errors that say what is wrong with the draft in words a reviewer can act on; anything else is a real failure and is thrown. */
-const KNOWN = [UnknownPersonError, DraftNotPublishableError, IncompleteDraftError, DraftNotReviewableError, InvalidReviewError];
+const KNOWN = [UnknownPersonError, DraftNotPublishableError, IncompleteDraftError, DraftNotReviewableError, InvalidReviewError, CallValidationError];
 
 /**
  * The review form's server action (the draft id is bound by the page). Checks the admin session itself, since an

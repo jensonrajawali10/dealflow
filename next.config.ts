@@ -8,6 +8,8 @@ const nextConfig: NextConfig = {
   // PGlite (the dev and e2e database) loads its WebAssembly files from node_modules, which breaks once bundled.
   // `next dev` would otherwise append its own managed block to AGENTS.md on every run (dev server and e2e).
   agentRules: false,
+  // Approving a draft reads config/people.yaml at run time (publishDraft); the build can't see that path, so ship it with the admin routes.
+  outputFileTracingIncludes: { "/admin/**": ["./config/people.yaml"] },
   serverExternalPackages: ["@electric-sql/pglite"],
 };
 

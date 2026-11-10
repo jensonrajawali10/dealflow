@@ -45,7 +45,7 @@ export async function getOverview(db: Db): Promise<Overview> {
   const [filings] = await db
     .select({ n: sql<number>`count(*)`.mapWith(Number) })
     .from(draft)
-    .where(eq(draft.kind, 'unparsed_filing'));
+    .where(and(eq(draft.kind, 'unparsed_filing'), eq(draft.status, 'pending')));
 
   const empty = { total: 0, waiting: 0, sampledTotal: 0, sampledReviewed: 0, sampledWrong: 0 };
   const byJob = new Map(sums.map((s) => [s.jobId, s]));

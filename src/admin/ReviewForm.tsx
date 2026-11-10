@@ -4,7 +4,7 @@ import { useActionState } from 'react';
 import type { DecisionState } from '@/app/admin/review/actions';
 import styles from '@/site/site.module.css';
 import admin from './admin.module.css';
-import type { FormField, FormValues } from './review-form';
+import { optionsWith, type FormField, type FormValues } from './review-form';
 
 type Action = (previous: DecisionState, form: FormData) => Promise<DecisionState>;
 
@@ -56,12 +56,14 @@ export function ReviewForm({
       )}
     </div>
   );
+  // The select is keyed by its value: React doesn't move a select to a new defaultValue after the form resets, so a
+  // refused decision would lose the choice.
   const choice = (k: FormField, label: string, options: string[]) => (
     <div className={styles.field}>
       <label htmlFor={`f-${k}`}>{label}</label>
-      <select id={`f-${k}`} name={k} defaultValue={value(k)}>
+      <select key={value(k)} id={`f-${k}`} name={k} defaultValue={value(k)}>
         <option value="">(none)</option>
-        {options.map((o) => (
+        {optionsWith(options, value(k)).map((o) => (
           <option key={o} value={o}>
             {o.replaceAll('_', ' ')}
           </option>

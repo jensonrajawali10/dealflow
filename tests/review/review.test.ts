@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { insertDraft, type NewDraft } from '../../src/core/drafts';
 import type { PersonConfig } from '../../src/core/people';
 import { asset, call, draft, person, reviewLog, source } from '../../src/db/schema';
-import { UnknownPersonError } from '../../src/review/publish';
+import { IncompleteDraftError, UnknownPersonError } from '../../src/review/publish';
+import { CallValidationError } from '../../src/core/calls';
 import { DraftNotReviewableError, InvalidReviewError, reviewDraft } from '../../src/review/review';
 import { createTestDb } from '../helpers/db';
 
@@ -163,6 +164,7 @@ describe('reviewDraft', () => {
       [{}, { assetId: c.msft.id }],
       [{}, { madeAt: new Date('2025-01-12T16:00:00Z') }],
       [{}, { direction: 'bearish' }],
+      [target, { type: 'stance' }], // a target turned into a stance is scored differently
       [target, { targetValue: 260 }],
       [target, { deadline: '2026-06-30' }],
       [claim, { resolutionTest: 'X has shipped to customers by the deadline' }],
@@ -179,6 +181,34 @@ describe('reviewDraft', () => {
     const id = await waiting(c);
     await review(c, id, 'fix', { confidence: 'high', source: { archivedUrl: 'https://archive.example.org/copy' } });
     expect(await draftOf(c, id)).toMatchObject({ status: 'published', wrong: false, confidence: 'high' });
+  });
+
+  it('a fix the publish refuses (incomplete target, three-sentence quote) gives a typed error and writes nothing', async () => {
+    const c = await setup();
+    const id = await waiting(c);
+    await expect(review(c, id, 'fix', { type: 'target' })).rejects.toBeInstanceOf(IncompleteDraftError);
+    const long = 'Apple is a buy. Apple is cheap. Apple will rise.';
+    const error = await review(c, id, 'fix', { source: { excerpt: long } }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(CallValidationError);
+    expect((error as Error).message).toBe('The excerpt has 3 sentences; at most 2 are allowed');
+    expect(await draftOf(c, id)).toMatchObject({ status: 'sampled', wrong: null, type: 'stance' });
+    expect(await logOf(c, id)).toHaveLength(0);
+    expect(await calls(c)).toHaveLength(0);
+    const [src] = await c.db.select().from(source).where(eq(source.id, (await draftOf(c, id)).sourceId!));
+    expect(src.excerpt).toBe('Apple is a buy.');
+  });
+
+  it('a stored value with stray spaces is not a change: approving with it sent back is not logged as a fix', async () => {
+    const c = await setup();
+    const id = await waiting(c);
+    const sourceId = (await draftOf(c, id)).sourceId!;
+    await c.db.update(source).set({ excerpt: 'Apple is a buy. ', outlet: ' Example News' }).where(eq(source.id, sourceId));
+    await expect(review(c, id, 'fix', { source: { excerpt: 'Apple is a buy.', outlet: 'Example News' } })).rejects.toBeInstanceOf(
+      InvalidReviewError,
+    );
+    await review(c, id, 'fix', { direction: 'bearish', source: { excerpt: 'Apple is a buy.' } });
+    const [entry] = await logOf(c, id);
+    expect(Object.keys(entry.changedFields as object)).toEqual(['direction']);
   });
 
   it('a failing publish (person not on the list) rolls back the patch, the status, wrong and the log', async () => {
