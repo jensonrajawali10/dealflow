@@ -2,11 +2,13 @@ import Link from 'next/link';
 import type { Verdict } from '../../core/types';
 import {
   callHeadline,
+  entryPending,
   formatDay,
   formatLevel,
   formatMadeAt,
   formatPercent,
   formatPoints,
+  safeHref,
   verdictText,
 } from '../display';
 import type { CallLink, CallView, SourceView, VerdictView } from '../queries';
@@ -35,7 +37,7 @@ export function CallCard({ view }: { view: CallView }) {
       <p className={styles.meta}>Made {formatMadeAt(c.madeAt)}</p>
       <ReaffirmNote view={view} />
       <Quote source={view.source} />
-      <SourceLinks source={view.source} />
+      <SourceLinks source={view.source} label={callHeadline(c, asset)} />
       <WhatHappened view={view} />
       <ThreadLinks before={view.before} after={view.after} />
     </article>
@@ -72,12 +74,18 @@ export function Quote({ source }: { source: SourceView | null }) {
   return <blockquote className={styles.quote}>“{source.excerpt}”</blockquote>;
 }
 
-/** The outlet, the source link and the archived copy; once the source link is broken, only the archived copy. */
-export function SourceLinks({ source }: { source: SourceView | null }) {
+/**
+ * The outlet, the source link and the archived copy; once the source link is broken, only the archived copy. `label`
+ * (the call's headline) names each link for screen readers, since every card has the same two. A link that isn't
+ * http(s) shows as plain text.
+ */
+export function SourceLinks({ source, label }: { source: SourceView | null; label: string }) {
   if (!source) return null;
   const from = [source.outlet, source.publishedAt && formatMadeAt(source.publishedAt)].filter(Boolean).join(', ');
-  const archived = source.archivedUrl ? (
-    <a href={source.archivedUrl} rel="noreferrer">
+  const sourceHref = safeHref(source.url);
+  const archivedHref = safeHref(source.archivedUrl);
+  const archived = archivedHref ? (
+    <a href={archivedHref} rel="noreferrer" aria-label={`Archived copy of ${label}`}>
       Archived copy
     </a>
   ) : null;
@@ -85,19 +93,39 @@ export function SourceLinks({ source }: { source: SourceView | null }) {
     <p className={styles.sourceLine}>
       {from && <span>{from}</span>}
       {source.linkOk ? (
-        <a href={source.url} rel="noreferrer">
-          Source
-        </a>
+        sourceHref ? (
+          <a href={sourceHref} rel="noreferrer" aria-label={`Source for ${label}`}>
+            Source
+          </a>
+        ) : (
+          <span>Source: {source.url}</span>
+        )
       ) : (
         <span>The original link no longer works.</span>
       )}
-      {archived ?? (!source.linkOk && <span>No archived copy was saved.</span>)}
+      {archived ?? (source.archivedUrl ? <span>Archived copy: {source.archivedUrl}</span> : !source.linkOk && <span>No archived copy was saved.</span>)}
     </p>
   );
 }
 
 /** What the call's window measured, from its stored outcome; `empty` is shown when there is nothing to show. */
-export function WhatHappened({ view, empty }: { view: Pick<CallView, 'call' | 'outcome' | 'asset'>; empty?: string }) {
+export function WhatHappened({
+  view,
+  empty,
+}: {
+  view: Pick<CallView, 'call' | 'outcome' | 'asset' | 'verdict'>;
+  empty?: string;
+}) {
+  if (entryPending({ type: view.call.type, verdict: view.verdict, outcome: view.outcome })) {
+    return (
+      <div className={styles.pending}>
+        <p>
+          <strong>Open · entry pending</strong>
+        </p>
+        <p className={styles.muted}>Entry is the close of the next trading day.</p>
+      </div>
+    );
+  }
   const rows = facts(view);
   if (rows.length === 0) return empty ? <p className={styles.muted}>{empty}</p> : null;
   return (

@@ -1,7 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-// Runs against the demo data from scripts/seed-demo.ts (see playwright.config.ts). Checks look inside the visible
-// `main` landmark, so a page kept mounted but hidden after a client-side navigation can't match them.
+// Runs against the demo data from scripts/seed-demo.ts (see playwright.config.ts). Checks look inside the `main` landmark.
 
 /** Opens a call's receipt from Dana Demo's person page by the call's headline; returns the receipt's main. */
 async function openCall(page: Page, headline: string) {
@@ -29,11 +28,11 @@ test('person page shows CAGR tiles, growth chart and thread cards with source an
   const motors = main.getByRole('region', { name: 'Demo Motors (DMOT)' });
   await expect(motors.getByRole('img', { name: /^Demo Motors price/ })).toBeVisible();
   const card = main.getByRole('article', { name: /^Bearish on Demo Foods/ });
-  await expect(card.getByRole('link', { name: 'Source', exact: true })).toHaveAttribute(
+  await expect(card.getByRole('link', { name: 'Source for Bearish on Demo Foods' })).toHaveAttribute(
     'href',
     /^https:\/\/example\.com\/demo\//,
   );
-  await expect(card.getByRole('link', { name: 'Archived copy' })).toHaveAttribute(
+  await expect(card.getByRole('link', { name: 'Archived copy of Bearish on Demo Foods' })).toHaveAttribute(
     'href',
     /^https:\/\/web\.archive\.org\/web\/\d{14}\/https:\/\/example\.com\/demo\//,
   );
@@ -51,8 +50,8 @@ test('call page shows "Wrong under rule 1" and the change log', async ({ page })
   await expect(
     main.getByText('“Demo quote: sell Demo Foods before the next earnings report.”', { exact: true }),
   ).toBeVisible();
-  await expect(main.getByRole('link', { name: 'Source', exact: true })).toBeVisible();
-  await expect(main.getByRole('link', { name: 'Archived copy' })).toBeVisible();
+  await expect(main.getByRole('link', { name: 'Source for Bearish on Demo Foods' })).toBeVisible();
+  await expect(main.getByRole('link', { name: 'Archived copy of Bearish on Demo Foods' })).toBeVisible();
 
   const context = main.getByRole('region', { name: 'For context' });
   await expect(context).toContainText('1 month after entry');
@@ -81,8 +80,8 @@ test('submitting a flag shows "Under review" on the call', async ({ page }) => {
 test('broken source link falls back to the archived copy', async ({ page }) => {
   const main = await openCall(page, 'Call on Demo Foods');
   await expect(main.getByText('The original link no longer works.')).toBeVisible();
-  await expect(main.getByRole('link', { name: 'Archived copy' })).toHaveAttribute('href', /^https:\/\/web\.archive\.org\//);
-  await expect(main.getByRole('link', { name: 'Source', exact: true })).toHaveCount(0);
+  await expect(main.getByRole('link', { name: 'Archived copy of Call on Demo Foods' })).toHaveAttribute('href', /^https:\/\/web\.archive\.org\//);
+  await expect(main.getByRole('link', { name: /^Source for/ })).toHaveCount(0);
   await expect(main.locator('a[href^="https://example.com/"]')).toHaveCount(0);
   await expect(main.getByText('Not scorable: vague').first()).toBeVisible();
 });
@@ -117,4 +116,27 @@ test('person and call pages fit a phone screen without sideways scrolling', asyn
   expect(await overflow()).toBeLessThanOrEqual(0);
   await openCall(page, 'Bearish on Demo Foods');
   expect(await overflow()).toBeLessThanOrEqual(0);
+});
+
+test('a call made after the latest close shows an entry-pending display, not a blank card', async ({ page }) => {
+  await page.goto('/people/dana-demo');
+  const card = page.getByRole('main').getByRole('article', { name: /^Bullish on Demo Foods/ });
+  await expect(card.getByText('Open · entry pending')).toBeVisible();
+  await expect(card.getByText('Entry is the close of the next trading day.')).toBeVisible();
+
+  const main = await openCall(page, 'Bullish on Demo Foods');
+  await expect(main.getByText('Open · entry pending')).toBeVisible();
+  await expect(main.getByText('Entry is the close of the next trading day.')).toBeVisible();
+  await expect(main.getByText('Nothing measured yet.')).toHaveCount(0);
+});
+
+test('a flag the server rejects keeps what the person typed', async ({ page }) => {
+  const main = await openCall(page, 'Bullish on Demo Foods');
+  const reason = 'The date in the quote is wrong.';
+  await main.getByLabel('Your email').fill('a@b'); // passes the browser's check, fails the server's
+  await main.getByLabel('What is wrong with this call?').fill(reason);
+  await main.getByRole('button', { name: 'Send flag' }).click();
+  await expect(main.getByRole('alert')).toBeVisible();
+  await expect(main.getByLabel('Your email')).toHaveValue('a@b');
+  await expect(main.getByLabel('What is wrong with this call?')).toHaveValue(reason);
 });

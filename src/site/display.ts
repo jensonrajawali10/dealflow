@@ -27,7 +27,16 @@ export type HeadlineStats =
   | { kind: 'none' }
   | { kind: 'hitRate' }
   | { kind: 'cagr'; cagr: number; benchmarkCagr: number; gap: number; inverseGap: number | null; from: string; to: string }
-  | { kind: 'total'; total: number; benchmarkTotal: number; inverseTotal: number; from: string; to: string };
+  | {
+      kind: 'total';
+      /** `short`: under a year of calls. `no_rate`: a year or more, but the scorer stored no growth rate yet. */
+      reason: 'short' | 'no_rate';
+      total: number;
+      benchmarkTotal: number;
+      inverseTotal: number;
+      from: string;
+      to: string;
+    };
 
 /** Every follow-the-calls portfolio starts at $10,000 (spec 4.5). */
 export const PORTFOLIO_START = 10_000;
@@ -151,12 +160,28 @@ export function headlineStats(stats: PersonStatsView | null, portfolio: Portfoli
   const total = (value: number) => (value - PORTFOLIO_START) / PORTFOLIO_START;
   return {
     kind: 'total',
+    reason: span >= MIN_CAGR_DAYS ? 'no_rate' : 'short',
     total: total(last.value),
     benchmarkTotal: total(last.benchmarkValue),
     inverseTotal: total(last.inverseValue),
     from: first.date,
     to: last.date,
   };
+}
+
+/** The link only if it is an http or https URL; anything else (javascript:, data:, a relative path) is null and shows as plain text. */
+export function safeHref(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    return ['http:', 'https:'].includes(new URL(url).protocol) ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+/** An open call with no entry date yet: made after the latest close, so its entry (the next trading day's close) isn't in. */
+export function entryPending(c: { type: CallType; verdict: VerdictView; outcome: { entryDate: string | null } | null }): boolean {
+  return c.type !== 'claim' && c.verdict.verdict === 'open' && (c.outcome?.entryDate ?? null) === null;
 }
 
 /** A fraction as a percent with one decimal: "+12.3%", "−4.0%", "0.0%". `signed: false` drops the plus sign. */

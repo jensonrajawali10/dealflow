@@ -52,9 +52,11 @@ export function StatTiles({
       { label: 'Return following their calls', value: formatPercent(headline.total), unit: 'so far' },
       { label: 'S&P 500, same dates', value: formatPercent(headline.benchmarkTotal), unit: 'so far' },
     );
+    const span = `${formatDay(headline.from)} to ${formatDay(headline.to)}`;
     note =
-      `Less than a year of calls (${formatDay(headline.from)} to ${formatDay(headline.to)}), ` +
-      'so these are total returns so far, not yearly rates.';
+      headline.reason === 'short'
+        ? `Less than a year of calls (${span}), so these are total returns so far, not yearly rates.`
+        : `Growth rate not available yet (${span}), so these are total returns so far.`;
     more.push(['If you’d done the opposite', `${formatPercent(headline.inverseTotal)} so far`]);
   } else {
     tiles.push(hitRate === null ? { label: 'Hit rate', value: NOT_ENOUGH } : { label: 'Hit rate', value: hitRate, unit: closedCalls });

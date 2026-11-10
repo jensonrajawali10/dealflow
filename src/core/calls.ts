@@ -218,9 +218,20 @@ function validateFields(c: PatchedFields): asserts c is ValidFields {
 function validateSource(s: NewSource): void {
   if (isBlank(s.url)) throw new Error('A call needs the URL of its source');
   if (isBlank(s.archivedUrl)) throw new Error('A call needs an archived URL of its source');
+  if (!isWebUrl(s.url)) throw new Error('The source URL must be an http or https link');
+  if (!isWebUrl(s.archivedUrl)) throw new Error('The archived URL must be an http or https link');
   const sentences = countSentences(s.excerpt);
   if (sentences > MAX_EXCERPT_SENTENCES) {
     throw new Error(`The excerpt has ${sentences} sentences; at most ${MAX_EXCERPT_SENTENCES} are allowed`);
+  }
+}
+
+/** Source links are shown on public pages, so only web links go in (never javascript: or data: URLs). */
+function isWebUrl(v: string): boolean {
+  try {
+    return ['http:', 'https:'].includes(new URL(v).protocol);
+  } catch {
+    return false;
   }
 }
 

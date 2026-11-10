@@ -90,7 +90,13 @@ export type CallPage = CallView & {
 };
 
 export type FlagInput = { callId: number; email: string; reason: string };
-export type FlagResult = { ok: true } | { ok: false; field: 'email' | 'reason' | 'call'; error: string };
+/**
+ * `values` is what the person typed, filled in by the server action so a rejected form keeps it. It goes back only to
+ * the person who submitted it, in the action's response; it must never be rendered into a shared or cached page.
+ */
+export type FlagResult =
+  | { ok: true }
+  | { ok: false; field: 'email' | 'reason' | 'call'; error: string; values?: { email: string; reason: string } };
 
 const LATEST_CALLS = 5;
 /** A thread's price chart starts this many months before its first call. */

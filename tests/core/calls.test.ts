@@ -556,3 +556,25 @@ it('updateCall validates the result and writes nothing when it fails', async () 
   const [row] = await db.select().from(call).where(eq(call.id, id));
   expect(row).toMatchObject({ type: 'stance', direction: 'bullish', externalId: 'a' });
 });
+
+it('insertCall and updateCall accept only http(s) source and archive URLs', async () => {
+  const { db, p, aapl } = await setup();
+  for (const url of ['javascript:alert(1)', 'data:text/html,hi', 'ftp://example.com/a', 'example.com/recap', 'not a url']) {
+    await expect(insertCall(db, stance(p.id, aapl.id, '2025-01-10', { source: src({ url }) }))).rejects.toThrow(
+      /source URL must be an http or https link/,
+    );
+    await expect(insertCall(db, stance(p.id, aapl.id, '2025-01-10', { source: src({ archivedUrl: url }) }))).rejects.toThrow(
+      /archived URL must be an http or https link/,
+    );
+  }
+  expect(await db.select().from(call)).toHaveLength(0);
+
+  const id = await insertCall(db, stance(p.id, aapl.id, '2025-01-10'));
+  await expect(updateCall(db, id, { source: src({ url: 'javascript:alert(1)' }) }, 'Fixing the link')).rejects.toThrow(
+    /source URL must be an http or https link/,
+  );
+  await expect(updateCall(db, id, { source: src({ archivedUrl: 'data:text/html,hi' }) }, 'Fixing the link')).rejects.toThrow(
+    /archived URL must be an http or https link/,
+  );
+  expect(await db.select().from(changeLog)).toHaveLength(0);
+});

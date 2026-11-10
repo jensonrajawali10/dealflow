@@ -1,7 +1,7 @@
 /**
  * Loads made-up demo data, every name labeled "Demo", for the dev server and the end-to-end tests. Never for
  * production: it refuses a DATABASE_URL that isn't `pglite:` unless run with --demo, and it fills only an empty
- * database. --fresh deletes the PGlite folder first (pglite:<folder> only).
+ * database. --fresh deletes the PGlite folder first (only a relative folder named .pglite*, see demo-guard.ts).
  *
  *   DATABASE_URL=pglite:.pglite-demo npx tsx scripts/seed-demo.ts --fresh
  *   DATABASE_URL=pglite:.pglite-demo npx next dev        then open http://localhost:3000/people/dana-demo
@@ -11,6 +11,7 @@
  * needs no scoring run.
  */
 import { rmSync } from 'node:fs';
+import { freshFolder } from './demo-guard';
 import { addMonths, format, parseISO } from 'date-fns';
 import { count, eq } from 'drizzle-orm';
 import { insertCall, updateCall, type NewSource } from '../src/core/calls';
@@ -116,6 +117,8 @@ const CALLS: DemoCall[] = [
     quote: 'Demo quote: Demo Foods could get interesting from here.',
   },
   { key: 'motorsAgain', person: 'dana', asset: 'motors', day: '2026-06-01', direction: 'bullish', quote: 'Demo quote: Demo Motors is a buy again.' },
+  // Made on the last close's day, so its entry (the next trading day's close) isn't in the data yet: pending.
+  { key: 'foodsPending', person: 'dana', asset: 'foods', day: '2026-11-06', direction: 'bullish', quote: 'Demo quote: Demo Foods is a buy into year end.' },
   {
     key: 'samTarget',
     person: 'sam',
@@ -175,9 +178,7 @@ async function openDemoDb(): Promise<Db> {
     );
   }
   if (args.includes('--fresh')) {
-    const folder = url.startsWith('pglite:') ? url.slice('pglite:'.length) : '';
-    if (folder === '' || folder === 'memory') throw new Error('--fresh needs DATABASE_URL=pglite:<folder>');
-    rmSync(folder, { recursive: true, force: true });
+    rmSync(freshFolder(url), { recursive: true, force: true });
   }
   const db = getDb(url);
   await migrate(db);
@@ -276,8 +277,10 @@ async function seed(db: Db) {
     } else if (c.reaffirms) {
       row = { ...outcomes.get(c.reaffirms)!, callId };
     } else {
-      const entry = cal.firstTradingDayAfter(c.day)!;
-      if (c.target) {
+      const entry = cal.firstTradingDayAfter(c.day);
+      if (entry === null) {
+        row = { callId, rule: 1, verdict: 'open' }; // no entry yet, so no position either
+      } else if (c.target) {
         const level = px(c.asset, entry);
         row = { callId, rule: 2, verdict: 'open', entryDate: entry, entryPrice: level, assetReturn: px(c.asset, TODAY) / level - 1 };
         const side = c.target.value > level ? 1 : -1;

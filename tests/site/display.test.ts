@@ -8,8 +8,10 @@ import {
   formatMoney,
   formatPercent,
   formatPoints,
+  entryPending,
   headlineStats,
   initials,
+  safeHref,
   reasonText,
   verdictText,
 } from '../../src/site/display';
@@ -124,4 +126,31 @@ it('call headlines say what was called, on what', () => {
   expect(callHeadline({ ...base, type: 'claim', claimText: 'Robotaxis in 10 cities by 2026' }, null)).toBe(
     'Robotaxis in 10 cities by 2026',
   );
+});
+
+it('headline stats: a long span with no stored growth rate says so, apart from a short span', () => {
+  const long = headlineStats({ ...noStats, scorableCalls: 3, cagr: null }, portfolio('2024-01-11', '2026-01-09', 12_000, 10_500, 9_000));
+  expect(long).toMatchObject({ kind: 'total', reason: 'no_rate' });
+  const short = headlineStats({ ...noStats, scorableCalls: 3 }, portfolio('2024-01-11', '2024-06-09', 12_000, 10_500, 9_000));
+  expect(short).toMatchObject({ kind: 'total', reason: 'short' });
+});
+
+it('safeHref passes only http and https links', () => {
+  expect(safeHref('https://example.com/a?b=1')).toBe('https://example.com/a?b=1');
+  expect(safeHref('http://example.com/a')).toBe('http://example.com/a');
+  expect(safeHref('HTTPS://example.com/a')).toBe('HTTPS://example.com/a');
+  for (const bad of ['javascript:alert(1)', ' javascript:alert(1)', 'data:text/html,hi', 'ftp://example.com', '/relative', '', 'nope']) {
+    expect(safeHref(bad)).toBeNull();
+  }
+  expect(safeHref(null)).toBeNull();
+});
+
+it('a call is pending when it is open and has no entry date yet', () => {
+  const open = { verdict: 'open' as const, rule: 1, reason: null };
+  expect(entryPending({ type: 'stance', verdict: open, outcome: null })).toBe(true);
+  expect(entryPending({ type: 'stance', verdict: open, outcome: { entryDate: null } })).toBe(true);
+  expect(entryPending({ type: 'stance', verdict: open, outcome: { entryDate: '2026-11-09' } })).toBe(false);
+  expect(entryPending({ type: 'claim', verdict: open, outcome: null })).toBe(false);
+  expect(entryPending({ type: 'stance', verdict: { verdict: 'right', rule: 1, reason: null }, outcome: null })).toBe(false);
+  expect(entryPending({ type: 'stance', verdict: { verdict: 'not_scorable', rule: 4, reason: 'vague' }, outcome: null })).toBe(false);
 });

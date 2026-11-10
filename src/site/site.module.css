@@ -105,6 +105,10 @@
   font-size: 0.9rem;
 }
 
+.pending {
+  margin-top: 0.5rem;
+}
+
 .srOnly {
   position: absolute;
   width: 1px;

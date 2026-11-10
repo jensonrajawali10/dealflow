@@ -9,11 +9,13 @@ import { submitFlag, type FlagResult } from '@/site/queries';
  * re-renders the page so the call shows "Under review". The email is stored for reviewers and never shown.
  */
 export async function flagCall(callId: number, _previous: FlagResult | null, form: FormData): Promise<FlagResult> {
-  const result = await submitFlag(siteDb(), {
-    callId,
-    email: String(form.get('email') ?? ''),
-    reason: String(form.get('reason') ?? ''),
-  });
-  if (result.ok) refresh();
-  return result;
+  const email = String(form.get('email') ?? '');
+  const reason = String(form.get('reason') ?? '');
+  const result = await submitFlag(siteDb(), { callId, email, reason });
+  if (result.ok) {
+    refresh();
+    return result;
+  }
+  // The typed values go back to the submitter only, so a rejected form keeps them; they are never stored or rendered into the page.
+  return { ...result, values: { email, reason } };
 }

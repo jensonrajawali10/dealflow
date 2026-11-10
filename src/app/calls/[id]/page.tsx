@@ -71,7 +71,7 @@ export default async function CallReceipt({ params }: PageProps<'/calls/[id]'>) 
       <div className={styles.receipt}>
         <ReaffirmNote view={page} />
         <Quote source={page.source} />
-        <SourceLinks source={page.source} />
+        <SourceLinks source={page.source} label={callHeadline(call, asset)} />
       </div>
 
       <section aria-labelledby="happened">

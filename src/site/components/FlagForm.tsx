@@ -28,6 +28,7 @@ export function FlagForm({ action }: { action: FlagAction }) {
           required
           maxLength={254}
           autoComplete="email"
+          defaultValue={problem?.values?.email}
           aria-describedby="flag-email-hint"
           aria-invalid={problem?.field === 'email' || undefined}
         />
@@ -44,6 +45,7 @@ export function FlagForm({ action }: { action: FlagAction }) {
           minLength={10}
           maxLength={2000}
           rows={4}
+          defaultValue={problem?.values?.reason}
           aria-describedby="flag-reason-hint"
           aria-invalid={problem?.field === 'reason' || undefined}
         />
