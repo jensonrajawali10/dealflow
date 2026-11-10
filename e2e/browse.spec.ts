@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 // Runs against the demo data from scripts/seed-demo.ts (see playwright.config.ts). Checks look inside the `main`
 // landmark. Demo people: Dana (TV, over a year of calls), Sam (strategist, under a year), Riley (nothing scorable),
-// Morgan (TV, eligible for the boards), Casey (CEO, eligible). The strategist and Congress boards are empty.
+// Morgan and Jordan (TV, eligible for the boards), Casey (CEO, eligible). The strategist and Congress boards are empty.
 
 const overflow = (page: import('@playwright/test').Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -46,19 +46,29 @@ test('the overall board ranks eligible people by gap and leaves out CEOs and ine
   const main = page.getByRole('main');
   await expect(main.getByRole('heading', { level: 1, name: 'Overall' })).toBeVisible();
   const rows = main.getByRole('list', { name: 'Ranking' }).getByRole('listitem');
-  await expect(rows).toHaveCount(1);
-  const row = rows.first();
-  await expect(row.getByRole('link', { name: 'Morgan Demo' })).toHaveAttribute('href', '/people/morgan-demo');
-  await expect(row).toContainText('Gap');
-  await expect(row).toContainText(/[+−]\d+\.\d pts a year/);
-  await expect(row).toContainText('S&P 500');
-  await expect(row).toContainText('Hit rate');
+  await expect(rows).toHaveCount(2);
+  const gaps: number[] = [];
+  for (const [i, rank] of [1, 2].entries()) {
+    const row = rows.nth(i);
+    await expect(row.getByLabel(`Rank ${rank}`)).toHaveText(String(rank));
+    await expect(row).toContainText('Gap');
+    await expect(row).toContainText('S&P 500');
+    await expect(row).toContainText('Hit rate');
+    const [, sign, points] = ((await row.textContent()) ?? '').match(/([+−])(\d+\.\d) pts a year/) ?? [];
+    expect(points).toBeDefined();
+    gaps.push(sign === '−' ? -Number(points) : Number(points));
+  }
+  expect(gaps[0]).toBeGreaterThan(gaps[1]); // rank 1 has the larger gap
+  expect(await rows.getByRole('heading', { level: 2 }).allTextContents()).toEqual(
+    expect.arrayContaining(['Morgan Demo', 'Jordan Demo']),
+  );
   await expect(main.getByText('Dana Demo')).toHaveCount(0); // too few calls
   await expect(main.getByText('Casey Demo')).toHaveCount(0); // CEOs have their own board
   await expect(main.getByText('No one has enough scored calls yet')).toHaveCount(0);
 
   await page.goto('/leaderboards/tv');
   await expect(page.getByRole('main').getByRole('link', { name: 'Morgan Demo' })).toBeVisible();
+  await expect(page.getByRole('main').getByRole('link', { name: 'Jordan Demo' })).toBeVisible();
 });
 
 test('the CEO board ranks by the lower bound on hit rate', async ({ page }) => {
@@ -154,7 +164,7 @@ test('the methodology page states rules 1 to 4, the method, the minimums and the
   for (const rule of ['Rule 1', 'Rule 2', 'Rule 3', 'Rule 4']) {
     await expect(main.getByRole('heading', { name: new RegExp(`^${rule}:`) })).toBeVisible();
   }
-  await expect(main.getByText('at least 20 scored calls spanning at least 2 years')).toBeVisible();
+  await expect(main.getByText('at least 20 closed calls spanning at least 2 years')).toBeVisible();
   await expect(main.getByText('at least 20 resolved claims')).toBeVisible();
   await expect(main.getByText(/no trading costs/i)).toBeVisible();
   await expect(main.getByRole('heading', { name: /Stock X/ })).toBeVisible();

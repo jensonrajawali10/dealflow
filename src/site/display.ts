@@ -131,8 +131,8 @@ export function boardText(board: Board): string {
  */
 export function hitRateText(stats: PersonStatsView, noun = 'closed calls'): string {
   if (stats.hitRate === null) return `No ${noun} yet`;
-  const of = noun === 'resolved claims' ? stats.resolvedClaims : stats.closedScored;
-  return `${formatPercent(stats.hitRate, { signed: false })} (${Math.round(stats.hitRate * stats.closedScored)} of ${of} ${noun})`;
+  const count = noun === 'resolved claims' ? stats.resolvedClaims : stats.closedScored;
+  return `${formatPercent(stats.hitRate, { signed: false })} (${Math.round(stats.hitRate * count)} of ${count} ${noun})`;
 }
 
 export function changeFieldText(field: string): string {

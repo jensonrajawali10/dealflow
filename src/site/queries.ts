@@ -111,7 +111,7 @@ export type PersonLink = Pick<PersonView, 'id' | 'slug' | 'name' | 'group'>;
 export type PersonCall = CallView & { person: PersonLink };
 export type AssetPage = { asset: AssetView; calls: PersonCall[] };
 
-export type FlagInput ={ callId: number; email: string; reason: string };
+export type FlagInput = { callId: number; email: string; reason: string };
 /**
  * `values` is what the person typed, filled in by the server action so a rejected form keeps it. It goes back only to
  * the person who submitted it, in the action's response; it must never be rendered into a shared or cached page.

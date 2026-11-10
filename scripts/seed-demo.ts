@@ -75,8 +75,9 @@ const PEOPLE = {
   dana: { slug: 'dana-demo', name: 'Dana Demo', group: 'tv', role: 'Demo TV host', organization: 'Demo Network' },
   sam: { slug: 'sam-demo', name: 'Sam Demo', group: 'strategist', role: 'Demo chief strategist', organization: 'Demo Bank' },
   riley: { slug: 'riley-demo', name: 'Riley Demo', group: 'tv', role: 'Demo show guest', organization: 'Demo Network' },
-  // The two people who clear the leaderboard minimums: 20+ scored calls over 2+ years, and 20+ resolved claims.
+  // The people who clear the leaderboard minimums: 20+ closed calls over 2+ years (Morgan, Jordan), and 20+ resolved claims (Casey).
   morgan: { slug: 'morgan-demo', name: 'Morgan Demo', group: 'tv', role: 'Demo market commentator', organization: 'Demo Network' },
+  jordan: { slug: 'jordan-demo', name: 'Jordan Demo', group: 'tv', role: 'Demo stock picker', organization: 'Demo Network' },
   casey: { slug: 'casey-demo', name: 'Casey Demo', group: 'ceo', role: 'Demo chief executive', organization: 'Demo Motors' },
 } satisfies Record<string, typeof person.$inferInsert>;
 type PersonKey = keyof typeof PEOPLE;
@@ -165,6 +166,16 @@ const MORGAN_CALLS: DemoCall[] = Array.from({ length: 21 }, (_, i) => ({
   quote: `Demo quote: call ${i + 1} on Demo Motors.`,
 }));
 
+/** Jordan does the same on Demo Foods, starting bearish and a fortnight later, so the overall board has two ranked rows. */
+const JORDAN_CALLS: DemoCall[] = Array.from({ length: 21 }, (_, i) => ({
+  key: `jordan${i}`,
+  person: 'jordan',
+  asset: 'foods',
+  day: format(addDays(parseISO('2023-12-18'), i * 42), 'yyyy-MM-dd'),
+  direction: i % 2 === 0 ? 'bearish' : 'bullish',
+  quote: `Demo quote: call ${i + 1} on Demo Foods.`,
+}));
+
 /** Casey's 20 claims, all past their deadline: 14 came true, 6 did not. */
 const CASEY_CLAIMS: DemoCall[] = Array.from({ length: 20 }, (_, i) => {
   const day = format(addDays(parseISO('2023-11-06'), i * 30), 'yyyy-MM-dd');
@@ -182,7 +193,7 @@ const CASEY_CLAIMS: DemoCall[] = Array.from({ length: 20 }, (_, i) => {
     },
   };
 });
-CALLS.push(...MORGAN_CALLS, ...CASEY_CLAIMS);
+CALLS.push(...MORGAN_CALLS, ...JORDAN_CALLS, ...CASEY_CLAIMS);
 
 const CORRECTION = {
   call: 'foodsSell',

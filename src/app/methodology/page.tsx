@@ -44,9 +44,9 @@ export default function Methodology() {
         </li>
         <li>
           For anything else (an index, a commodity, a crypto asset or a rate), a bullish call is right if the asset
-          went up over the window and a bearish call is right if it went down. Calls on the S&amp;P 500 itself or on its
-          index funds are judged this way, on direction, since beating the S&amp;P 500 with the S&amp;P 500 makes no
-          sense.
+          went up over the window and a bearish call is right if it went down. A call on SPY or another S&amp;P 500 index
+          fund (VOO, IVV, SPLG or SPYM) cannot beat the S&amp;P 500, because it is the S&amp;P 500, so it is judged on its
+          own direction, like an index.
         </li>
         <li>
           The window runs from entry until the person reverses on the same asset, or 12 months, whichever comes first.
@@ -85,8 +85,9 @@ export default function Methodology() {
           every target and averaged on the person’s page, but it does not change right or wrong.
         </li>
         <li>
-          A price target for a stock that spans a stock split is not scored, since the target and the price are no longer
-          in the same units.
+          One exception applies to a price target on a single stock or ETF: if the stock splits between the day the
+          target was made and its deadline, the target is not scorable (“split target”), because the target and the
+          price are no longer in the same units.
         </li>
       </ul>
 
@@ -142,8 +143,9 @@ export default function Methodology() {
       <h2 id="leaderboards">Who appears on a leaderboard</h2>
       <ul>
         <li>
-          TV pundits, strategists and members of Congress appear after at least 20 scored calls spanning at least 2
-          years, so a few lucky calls cannot top a board. They are ranked by the gap above. The overall board combines
+          TV pundits, strategists and members of Congress appear after at least 20 closed calls spanning at least 2
+          years, so a few lucky calls cannot top a board. A closed call is one with a verdict of Right or Wrong; open
+          and not scorable calls do not count. They are ranked by the gap above. The overall board combines
           these three groups.
         </li>
         <li>

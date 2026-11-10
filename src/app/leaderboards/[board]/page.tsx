@@ -32,7 +32,7 @@ export default async function Leaderboard({ params }: PageProps<'/leaderboards/[
       <p className={`${styles.muted} ${styles.lede}`}>
         {board === 'ceo'
           ? 'CEOs are ranked by the lower bound of the 95% confidence interval on their hit rate across resolved claims, so a few lucky claims cannot top the board. A person appears after at least 20 resolved claims.'
-          : 'People are ranked by how far the CAGR from following their calls beat the S&P 500’s CAGR over the same dates, in percentage points a year. A person appears after at least 20 scored calls spanning at least 2 years.'}{' '}
+          : 'People are ranked by how far the CAGR from following their calls beat the S&P 500’s CAGR over the same dates, in percentage points a year. A person appears after at least 20 closed calls spanning at least 2 years.'}{' '}
         <Link href="/methodology">How the scores work</Link>
       </p>
 

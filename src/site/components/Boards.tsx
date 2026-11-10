@@ -45,9 +45,8 @@ export function BoardRow({ row }: { row: LeaderboardRow }) {
     note = 'Less than a year of calls, so no yearly rate yet.';
     more.push(`Hit rate ${hitRateText(stats)}`, `${stats.scorableCalls} scored calls`);
   } else {
-    label = 'Hit rate';
-    value = hitRateText(stats);
-    more.push(`${stats.scorableCalls} scored calls`);
+    // A ranked non-CEO has a gap, which only a portfolio produces: nothing else reaches a row without one (R7d).
+    return null;
   }
 
   return (

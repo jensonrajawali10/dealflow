@@ -41,7 +41,7 @@ const src = (n: number): NewSource => ({
 
 const eligible = { eligible: true, scorableCalls: 25, closedScored: 20, hitRate: 0.6, spanDays: 900 };
 
-it('overall board excludes CEOs and ineligible people, sorted by gap', async () => {
+it('overall board excludes CEOs, ineligible people and people with no gap, sorted by gap', async () => {
   const db = await createTestDb();
   await addPerson(db, 'low-tv', 'tv', { ...eligible, gap: 0.01, cagr: 0.11, benchmarkCagr: 0.1 });
   await addPerson(db, 'high-strat', 'strategist', { ...eligible, gap: 0.05, cagr: 0.15, benchmarkCagr: 0.1 });
@@ -52,8 +52,8 @@ it('overall board excludes CEOs and ineligible people, sorted by gap', async () 
   await addPerson(db, 'no-stats-yet', 'tv', null);
 
   const rows = await getLeaderboard(db, 'overall');
-  expect(rows.map((r) => r.person.slug)).toEqual(['high-strat', 'mid-congress', 'low-tv', 'no-gap-tv']);
-  expect(rows.map((r) => r.rank)).toEqual([1, 2, 3, 4]);
+  expect(rows.map((r) => r.person.slug)).toEqual(['high-strat', 'mid-congress', 'low-tv']);
+  expect(rows.map((r) => r.rank)).toEqual([1, 2, 3]);
   expect(rows[0].stats.gap).toBe(0.05);
 });
 

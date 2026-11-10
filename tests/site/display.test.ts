@@ -10,6 +10,7 @@ import {
   formatPoints,
   entryPending,
   headlineStats,
+  hitRateText,
   initials,
   safeHref,
   reasonText,
@@ -153,4 +154,13 @@ it('a call is pending when it is open and has no entry date yet', () => {
   expect(entryPending({ type: 'claim', verdict: open, outcome: null })).toBe(false);
   expect(entryPending({ type: 'stance', verdict: { verdict: 'right', rule: 1, reason: null }, outcome: null })).toBe(false);
   expect(entryPending({ type: 'stance', verdict: { verdict: 'not_scorable', rule: 4, reason: 'vague' }, outcome: null })).toBe(false);
+});
+
+it('the hit rate uses one count for its numerator and its denominator', () => {
+  const tv = { ...noStats, hitRate: 0.6, closedScored: 20, resolvedClaims: 0 };
+  expect(hitRateText(tv)).toBe('60.0% (12 of 20 closed calls)');
+  // A CEO with closed non-claim calls too: claims alone make the count, so 10 of 20 and not 15 of 20.
+  const ceo = { ...noStats, group: 'ceo' as const, hitRate: 0.5, closedScored: 30, resolvedClaims: 20 };
+  expect(hitRateText(ceo, 'resolved claims')).toBe('50.0% (10 of 20 resolved claims)');
+  expect(hitRateText({ ...noStats, hitRate: null })).toBe('No closed calls yet');
 });
