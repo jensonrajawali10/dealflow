@@ -1,0 +1,82 @@
+{
+  "scanned": false,
+  "amended": false,
+  "amendsDocId": null,
+  "trades": [
+    {
+      "owner": "dependent",
+      "assetName": "Apple Inc. (AAPL)",
+      "ticker": "AAPL",
+      "assetTypeCode": "ST",
+      "kind": "purchase",
+      "option": null,
+      "tradeDate": "2018-08-01",
+      "notifiedDate": "2018-08-01",
+      "amountRange": "$1,001 - $15,000",
+      "amended": false,
+      "status": "new",
+      "rowText": "DC Apple Inc. (AAPL) [ST] P 08/01/2018 08/01/2018 $1,001 - $15,000",
+      "rowIndex": 0
+    },
+    {
+      "owner": "dependent",
+      "assetName": "Nintendo Co Ltd ADR (NTDoY)",
+      "ticker": "NTDOY",
+      "assetTypeCode": "ST",
+      "kind": "purchase",
+      "option": null,
+      "tradeDate": "2018-08-01",
+      "notifiedDate": "2018-08-01",
+      "amountRange": "$1,001 - $15,000",
+      "amended": false,
+      "status": "new",
+      "rowText": "DC Nintendo Co Ltd ADR (NTDoY) [ST] P 08/01/2018 08/01/2018 $1,001 - $15,000",
+      "rowIndex": 1
+    },
+    {
+      "owner": "dependent",
+      "assetName": "Walt Disney Company (DIS)",
+      "ticker": "DIS",
+      "assetTypeCode": "ST",
+      "kind": "purchase",
+      "option": null,
+      "tradeDate": "2018-08-01",
+      "notifiedDate": "2018-08-01",
+      "amountRange": "$15,001 - $50,000",
+      "amended": false,
+      "status": "new",
+      "rowText": "DC Walt Disney Company (DIS) [ST] P 08/01/2018 08/01/2018 $15,001 - $50,000",
+      "rowIndex": 2
+    },
+    {
+      "owner": "dependent",
+      "assetName": "Walt Disney Company (DIS)",
+      "ticker": "DIS",
+      "assetTypeCode": "ST",
+      "kind": "purchase",
+      "option": null,
+      "tradeDate": "2018-08-01",
+      "notifiedDate": "2018-08-01",
+      "amountRange": "$15,001 - $50,000",
+      "amended": false,
+      "status": "new",
+      "rowText": "DC Walt Disney Company (DIS) [ST] P 08/01/2018 08/01/2018 $15,001 - $50,000",
+      "rowIndex": 3
+    },
+    {
+      "owner": "dependent",
+      "assetName": "Walt Disney Company (DIS)",
+      "ticker": "DIS",
+      "assetTypeCode": "ST",
+      "kind": "purchase",
+      "option": null,
+      "tradeDate": "2018-08-01",
+      "notifiedDate": "2018-08-01",
+      "amountRange": "$15,001 - $50,000",
+      "amended": false,
+      "status": "new",
+      "rowText": "DC Walt Disney Company (DIS) [ST] P 08/01/2018 08/01/2018 $15,001 - $50,000",
+      "rowIndex": 4
+    }
+  ]
+}

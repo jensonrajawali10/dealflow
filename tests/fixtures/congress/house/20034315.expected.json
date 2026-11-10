@@ -1,0 +1,22 @@
+{
+  "scanned": false,
+  "amended": false,
+  "amendsDocId": null,
+  "trades": [
+    {
+      "owner": "self",
+      "assetName": "US Treasury Note 3.5% DUE 1/31/30 (91282CGJ4)",
+      "ticker": null,
+      "assetTypeCode": "GS",
+      "kind": "purchase",
+      "option": null,
+      "tradeDate": "2026-03-24",
+      "notifiedDate": "2026-04-08",
+      "amountRange": "$15,001 - $50,000",
+      "amended": false,
+      "status": "new",
+      "rowText": "US Treasury Note 3.5% DUE 1/31/30 (91282CGJ4) [GS] P 03/24/2026 04/08/2026 $15,001 - $50,000",
+      "rowIndex": 0
+    }
+  ]
+}

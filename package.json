@@ -20,6 +20,7 @@
     "@electric-sql/pglite": "^0.5.15",
     "date-fns": "^4.4.0",
     "drizzle-orm": "^0.45.4",
+    "fast-xml-parser": "^5.11.2",
     "fflate": "^0.8.3",
     "next": "16.4.5",
     "pdfjs-dist": "^6.5.438",

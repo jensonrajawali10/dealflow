@@ -14,6 +14,7 @@
       "notifiedDate": "2019-11-05",
       "amountRange": "$1,001 - $15,000",
       "amended": false,
+      "status": "new",
       "rowText": "aercap Holdings NV Var RT 10/10/2079 Dtd 10/10/2019 [Cs] P 10/03/2019 11/05/2019 $1,001 - $15,000",
       "rowIndex": 0
     },
@@ -28,6 +29,7 @@
       "notifiedDate": "2019-11-05",
       "amountRange": "$1,001 - $15,000",
       "amended": false,
+      "status": "new",
       "rowText": "Berkshire Hathaway Inc. New (BRK.B) [sT] P 10/24/2019 11/05/2019 $1,001 - $15,000",
       "rowIndex": 1
     },
@@ -42,6 +44,7 @@
       "notifiedDate": "2019-11-05",
       "amountRange": "$1,001 - $15,000",
       "amended": false,
+      "status": "new",
       "rowText": "Charles schwab Corporation (sCHW) [sT] P 10/02/2019 11/05/2019 $1,001 - $15,000",
       "rowIndex": 2
     },
@@ -56,6 +59,7 @@
       "notifiedDate": "2019-11-05",
       "amountRange": "$1,001 - $15,000",
       "amended": false,
+      "status": "new",
       "rowText": "Charles schwab Corporation (sCHW) [sT] P 10/03/2019 11/05/2019 $1,001 - $15,000",
       "rowIndex": 3
     },
@@ -70,6 +74,7 @@
       "notifiedDate": "2019-11-05",
       "amountRange": "$1,001 - $15,000",
       "amended": false,
+      "status": "new",
       "rowText": "Fox Corporation - Class a (FoXa) [sT] s (partial) 10/24/2019 11/05/2019 $1,001 - $15,000",
       "rowIndex": 4
     },
@@ -84,6 +89,7 @@
       "notifiedDate": "2019-11-05",
       "amountRange": "$1,001 - $15,000",
       "amended": false,
+      "status": "new",
       "rowText": "Fox Corporation - Class a (FoXa) [sT] s (partial) 10/28/2019 11/05/2019 $1,001 - $15,000",
       "rowIndex": 5
     },
@@ -98,6 +104,7 @@
       "notifiedDate": "2019-11-05",
       "amountRange": "$1,001 - $15,000",
       "amended": false,
+      "status": "new",
       "rowText": "Fox Corporation - Class a (FoXa) [sT] s 10/29/2019 11/05/2019 $1,001 - $15,000",
       "rowIndex": 6
     },
@@ -112,6 +119,7 @@
       "notifiedDate": "2019-11-05",
       "amountRange": "$1,001 - $15,000",
       "amended": false,
+      "status": "new",
       "rowText": "Fox Corporation - Class B (FoX) [sT] s (partial) 10/28/2019 11/05/2019 $1,001 - $15,000",
       "rowIndex": 7
     },
@@ -126,6 +134,7 @@
       "notifiedDate": "2019-11-05",
       "amountRange": "$15,001 - $50,000",
       "amended": false,
+      "status": "new",
       "rowText": "Jacksonville Florida special Rev Jacksonville 5% B-1a oct 1 2024 Dtd [gs] s 10/01/2019 11/05/2019 $15,001 - $50,000",
       "rowIndex": 8
     },
@@ -140,6 +149,7 @@
       "notifiedDate": "2019-11-05",
       "amountRange": "$1,001 - $15,000",
       "amended": false,
+      "status": "new",
       "rowText": "Northern Trust Corporation (NTRs) [sT] P 10/28/2019 11/05/2019 $1,001 - $15,000",
       "rowIndex": 9
     },
@@ -154,6 +164,7 @@
       "notifiedDate": "2019-11-05",
       "amountRange": "$1,001 - $15,000",
       "amended": false,
+      "status": "new",
       "rowText": "Nutrien ltd. Common shares (NTR) [sT] s (partial) 10/25/2019 11/05/2019 $1,001 - $15,000",
       "rowIndex": 10
     },
@@ -168,6 +179,7 @@
       "notifiedDate": "2019-11-05",
       "amountRange": "$1,001 - $15,000",
       "amended": false,
+      "status": "new",
       "rowText": "Ps Business Parks Inc. [Cs] P 10/24/2019 11/05/2019 $1,001 - $15,000",
       "rowIndex": 11
     },
@@ -182,6 +194,7 @@
       "notifiedDate": "2019-11-05",
       "amountRange": "$15,001 - $50,000",
       "amended": false,
+      "status": "new",
       "rowText": "Putnam Cnty TN Ref unl TD Tax 5% 04/01/2024 Dtd 02/17/2017 [gs] P 10/02/2019 11/05/2019 $15,001 - $50,000",
       "rowIndex": 12
     },
@@ -196,6 +209,7 @@
       "notifiedDate": "2019-11-05",
       "amountRange": "$1,001 - $15,000",
       "amended": false,
+      "status": "new",
       "rowText": "southwest airlines Company (luV) [sT] P 10/25/2019 11/05/2019 $1,001 - $15,000",
       "rowIndex": 13
     },
@@ -210,6 +224,7 @@
       "notifiedDate": "2019-11-05",
       "amountRange": "$1,001 - $15,000",
       "amended": false,
+      "status": "new",
       "rowText": "Wachovia Capital Trust III Var Rate Mar 15 2165 Dtd 2/1/2006 [Cs] P 10/01/2019 11/05/2019 $1,001 - $15,000",
       "rowIndex": 14
     }

@@ -1,0 +1,22 @@
+{
+  "scanned": false,
+  "amended": false,
+  "amendsDocId": null,
+  "trades": [
+    {
+      "owner": "self",
+      "assetName": "Abbott Laboratories (ABT)",
+      "ticker": "ABT",
+      "assetTypeCode": "ST",
+      "kind": "purchase",
+      "option": null,
+      "tradeDate": "2021-01-05",
+      "notifiedDate": "2021-02-08",
+      "amountRange": "$1,001 - $15,000",
+      "amended": false,
+      "status": "deleted",
+      "rowText": "Abbott Laboratories (ABT) [ST] P 01/05/2021 02/08/2021 $1,001 - $15,000",
+      "rowIndex": 0
+    }
+  ]
+}
