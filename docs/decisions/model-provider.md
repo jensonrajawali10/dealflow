@@ -1,6 +1,6 @@
 # Model provider decision (Plan 3 collection)
 
-**Status: PROVISIONAL (2026-11-10).** The owner chose a free hosted model over his paid Claude API for collecting calls. No key exists yet and nothing has been run. Most free-tier limits below could not be confirmed from official pages, so the choice is confirmed or changed once the owner has a key and can read his own limits (steps at the bottom).
+**Status: provider PROVISIONAL, backfill approach decided (2026-11-10).** The owner chose a free hosted model over his paid Claude API for collecting calls. No key exists yet and nothing has been run. Most free-tier limits below could not be confirmed from official pages, so the choice is confirmed or changed once the owner has a key and can read his own limits (steps at the bottom).
 
 ## What the job needs
 
@@ -34,13 +34,17 @@ Daily updates (a few hundred pages a day) fit a free tier. The backfill does not
 - Covering 89 people over 15 years means very roughly 50,000 to 150,000 pages.
 - At about 500 pages a day, that is 100 to 300 days, and the 500 figure is unverified and has been cut before.
 
-Options, for the owner to choose:
+**Decided by the owner on 2026-11-10: free and slow.** No paid backfill. In practice:
 
-1. **Free and slow.** Filter pages by keyword before sending them to the model, start with the most recent years, and let the backfill run for months.
-2. **Free for daily updates, a one-off paid backfill** on a cheap model. This needs a price check and the owner's approval before any spending.
-3. **Smaller scope at launch.** Fewer people or fewer years, widened later.
+- The backfill works from the newest year back to 2012.
+- A page is only sent to the model if it mentions the person and a market term, so the daily allowance is not spent on irrelevant pages.
+- Each job stops at the day's limit and resumes the next day where it stopped.
+- Daily updates get each day's allowance before the backfill does.
+- Expect months, not weeks. The site launches with the years that are done and says which years it covers.
 
-Whatever is chosen, Flash-Lite's accuracy at copying exact quotes is untested. Any draft whose quote is not found on its source page is rejected automatically, so a weak model costs coverage, not correctness. The spot-check on each batch catches the rest.
+The options not taken were a one-off paid backfill on a cheap model, and a smaller scope at launch.
+
+Flash-Lite's accuracy at copying exact quotes is untested. Any draft whose quote is not found on its source page is rejected automatically, so a weak model costs coverage, not correctness. The spot-check on each batch catches the rest.
 
 ## Steps for the owner
 
