@@ -119,14 +119,15 @@ Only stocks and ETFs become calls. `skipReason` in `src/congress/normalize.ts` d
 | `MF`, `HE`, `HN` | Mutual funds, hedge funds and private equity funds | Skipped: `fund` |
 | `CT` | Cryptocurrency | Skipped: `crypto`, with a ticker or not |
 | `PS`, `OI`, `OL` | Stock (not publicly traded), ownership interest (holding investments), ownership interest (engaged in a trade or business) | Skipped: `private_company` |
-| any other code (`OT`, `RE`, `ET`, `RS`, `RP`, ...) | Other, REITs, exchange-traded notes, restricted stock units, real property and the rest of the list | Skipped: `other_asset_type` |
-| no code (layout A) | | The asset table decides |
+| `OT`, `RE` | Other, real estate investment trusts | The asset table decides: an asset it knows as a stock or an ETF makes the row a call; any other row is skipped as `other_asset_type`, not drafted |
+| any other code (`ET`, `RS`, `RP`, ...) | Exchange-traded notes, restricted stock units, real property and the rest of the list | Skipped: `other_asset_type` |
+| no code (layout A) | | The asset table decides. A name that says PUT or CALL (as a word, any case) makes the row a draft `unclear_option`: an option shows only there |
 
-On the asset table: an asset found there as a stock or an ETF makes the row a call. One found as anything else is skipped (`crypto`, else `other_asset_type`). One not found makes the row a draft with reason `unresolved_asset`; the importer creates no assets.
+On the asset table: an asset found there as a stock or an ETF makes the row a call. One found as anything else is skipped (`crypto`, else `other_asset_type`). One not found makes the row a draft with reason `unresolved_asset` (an `[OT]` or `[RE]` row is skipped instead); the importer creates no assets. A later run reads such a draft's filing again, so the row becomes a call once the asset is added.
 
 Known losses of this table:
-- An ETF filed as `[OT]` (20017260) and a listed REIT filed as `[RE]` are skipped as `other_asset_type`. The import summary counts them, so the backfill report shows how many rows that is.
-- A layout A bond has no code and no ticker, so it becomes an `unresolved_asset` draft, not a `bond` skip (two rows in 20005825).
+- An ETF filed as `[OT]` (20017260) or a listed REIT filed as `[RE]` becomes a call only when the asset table knows it; unlike an `[ST]` row it is skipped, not drafted, when the table does not. The import summary counts those under `other_asset_type`.
+- A layout A bond has no code and no ticker, so it becomes an `unresolved_asset` draft, not a `bond` skip (two rows in 20005825); one whose name says CALL (`CALL MAKE WHOLE`) becomes an `unclear_option` draft.
 
 ## Fixtures (`tests/fixtures/congress/house/`)
 

@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { getBytes, getText } from '../../src/prices/providers/http';
+import { getBytes, getText, HttpError } from '../../src/prices/providers/http';
 
 const url = 'https://example.test/file';
 const noSleep = async () => {};
@@ -51,6 +51,26 @@ test('getText gives up with a clear error when every attempt times out', async (
     /Test request for file failed: timed out after 5 ms/,
   );
   expect(fetchFn).toHaveBeenCalledTimes(4);
+});
+
+test('a failed request throws an HttpError with the status of the last answer, and none when there was no answer', async () => {
+  const gone = vi.fn<typeof fetch>(async () => new Response('Not Found', { status: 404 }));
+  const notFound = await getBytes('Test', url, 'file', { fetchFn: gone, sleep: noSleep }).catch((err: unknown) => err);
+  expect(notFound).toBeInstanceOf(HttpError);
+  expect(notFound).toMatchObject({ status: 404, message: 'Test request for file failed: HTTP 404 Not Found' });
+  expect(gone).toHaveBeenCalledTimes(1); // a 4xx is not retried
+
+  const busy = vi.fn<typeof fetch>(async () => new Response('busy', { status: 503 }));
+  const unavailable = await getText('Test', url, 'file', { fetchFn: busy, sleep: noSleep }).catch((err: unknown) => err);
+  expect(unavailable).toMatchObject({ status: 503, message: 'Test request for file failed: HTTP 503 busy' });
+  expect(busy).toHaveBeenCalledTimes(4);
+
+  const offline = vi.fn<typeof fetch>(async () => {
+    throw new TypeError('fetch failed');
+  });
+  const noAnswer = await getText('Test', url, 'file', { fetchFn: offline, sleep: noSleep }).catch((err: unknown) => err);
+  expect(noAnswer).toBeInstanceOf(HttpError);
+  expect(noAnswer).toMatchObject({ status: undefined, message: 'Test request for file failed: network error: fetch failed' });
 });
 
 test('getBytes returns the body as bytes', async () => {

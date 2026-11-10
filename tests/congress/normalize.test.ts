@@ -111,10 +111,45 @@ describe('toNewCall', () => {
     expect(await coded('PS')).toEqual({ skip: 'private_company' }); // stock that is not publicly traded
     // crypto is skipped by its code even when the row has a ticker the asset table knows as a stock
     expect(await coded('CT')).toEqual({ skip: 'crypto' });
-    expect(await coded('OT')).toEqual({ skip: 'other_asset_type' });
     expect(await coded('RP')).toEqual({ skip: 'other_asset_type' }); // real property: any code not listed
     // exchange-traded funds and stocks go on to the asset table
     expect(await coded('EF', { assetName: 'SPDR S&P 500 (SPY)', ticker: 'SPY' })).toMatchObject({ call: { direction: 'bullish' } });
+  });
+
+  it('"other" and REIT rows are decided by the asset table: a known stock or ETF is a call, the rest is skipped, not drafted', async () => {
+    const { db, member, assets } = await setup();
+    const coded = (assetTypeCode: string, over: Partial<RawTrade> = {}) => toNewCall(row({ assetTypeCode, ...over }), member, filing, db);
+
+    // an ETF filed as [OT], a listed REIT filed as [RE]
+    expect(await coded('OT', { assetName: 'SPDR S&P 500 (SPY)', ticker: 'SPY' })).toMatchObject({ call: { assetId: assets.spy, direction: 'bullish' } });
+    expect(await coded('RE', { kind: 'sale' })).toMatchObject({ call: { assetId: assets.aapl, direction: 'bearish' } });
+    for (const code of ['OT', 'RE']) {
+      expect(await coded(code, { assetName: 'Nowhere Holdings (NWHR)', ticker: 'NWHR' })).toEqual({ skip: 'other_asset_type' });
+      expect(await coded(code, { assetName: 'Private note due 2030', ticker: null })).toEqual({ skip: 'other_asset_type' });
+      expect(await coded(code, { assetName: 'Samplecoin (SMPC)', ticker: 'SMPC' })).toEqual({ skip: 'other_asset_type' });
+      expect(await toNewCall(row({ assetTypeCode: code, assetName: 'Nowhere Holdings (NWHR)', ticker: 'NWHR' }), null, filing, db)).toEqual({
+        skip: 'other_asset_type', // skipped whoever filed it
+      });
+    }
+  });
+
+  it('a row with no code whose name says PUT or CALL is a draft with reason unclear_option, never a stock trade', async () => {
+    const { db, member, assets } = await setup();
+    const uncoded = (assetName: string, over: Partial<RawTrade> = {}) =>
+      toNewCall(row({ assetTypeCode: null, assetName, ...over }), member, filing, db);
+
+    for (const name of ['Apple Inc JAN 17 150 CALL (AAPL)', 'apple inc 10 calls (AAPL)', 'Apple Inc Put (AAPL)', 'AAPL DEC 16 PUTS (AAPL)']) {
+      const result = await uncoded(name, { kind: 'sale' });
+      expect(result, name).toMatchObject({ draft: { kind: 'call', reason: 'unclear_option', assetId: assets.aapl, type: 'trade' } });
+      if (!('draft' in result)) throw new Error('expected a draft');
+      expect(result.draft.direction).toBeUndefined();
+    }
+    // a bond that can be called goes to review too, rather than risk a wrong trade
+    expect(await uncoded('Sample Corp 5% 2030 CALL MAKE WHOLE', { ticker: null })).toMatchObject({ draft: { reason: 'unclear_option' } });
+    // the word must stand alone, and a row with a code is read by its code
+    expect(await uncoded('Callaway Computer (AAPL)')).toMatchObject({ call: { assetId: assets.aapl, direction: 'bullish' } });
+    expect(await uncoded('Apple Inc (AAPL)')).toMatchObject({ call: { assetId: assets.aapl, direction: 'bullish' } });
+    expect(await toNewCall(row({ assetName: 'Apple Inc Call (AAPL)' }), member, filing, db)).toMatchObject({ call: { direction: 'bullish' } });
   });
 
   it('a row with no code is decided by the asset it resolves to: only stocks and ETFs become calls', async () => {
@@ -216,6 +251,8 @@ describe('skipReason', () => {
     expect(skipReason(row({ kind: 'exchange', tradeDate: '2011-06-01', assetTypeCode: 'CS' }))).toBe('exchange');
     expect(skipReason(row({ tradeDate: '2011-06-01', assetTypeCode: 'CS' }))).toBe('pre_2012');
     expect(skipReason(row({ assetTypeCode: 'CS' }))).toBe('bond');
+    expect(skipReason(row({ assetTypeCode: 'OT' }))).toBeNull(); // the asset table decides
+    expect(skipReason(row({ assetTypeCode: 'RE' }))).toBeNull();
     expect(skipReason(optionRow('sale', { side: 'put', action: 'sell' }))).toBe('option_written');
   });
 });

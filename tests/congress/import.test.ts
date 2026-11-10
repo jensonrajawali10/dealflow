@@ -1,13 +1,13 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, sql } from 'drizzle-orm';
 import { strFromU8, strToU8, zipSync } from 'fflate';
 import { expect, it, vi } from 'vitest';
 import { parseHousePtr } from '../../src/congress/house';
 import { importCongress, type ImportDeps, type ImportSummary } from '../../src/congress/import';
 import type { ParsedFiling } from '../../src/congress/types';
 import type { Db } from '../../src/db/client';
-import { asset, assetTicker, call, changeLog, draft, person, source, type MemberTerm } from '../../src/db/schema';
+import { asset, assetTicker, call, changeLog, draft, person, source, thread, type MemberTerm } from '../../src/db/schema';
 import { filingOf } from '../helpers/congress';
 import { createTestDb } from '../helpers/db';
 
@@ -28,9 +28,10 @@ const noon = (day: string) => new Date(`${day}T16:00:00Z`);
 /**
  * A stand-in for the Clerk's site and the Internet Archive. Each listed filing is in its year's search page, and in
  * the year's ZIP index when it has a filing date. A PDF is the saved fixture of that DocID, unless `made` holds a
- * made-up filing for it: then the parser stand-in returns that filing (or throws that error).
+ * made-up filing for it: then the parser stand-in returns that filing (or throws that error). A number in `made`
+ * is the HTTP status the Clerk answers for that PDF.
  */
-function clerk(listed: Listed[], made: Record<string, ParsedFiling | Error> = {}) {
+function clerk(listed: Listed[], made: Record<string, ParsedFiling | Error | number> = {}) {
   const named = listed.map((l) => ({ last: 'Sample', first: 'Dana', stateDst: 'CA12', ...l }));
   const usDate = (iso: string) => iso.split('-').map(Number).slice(1).join('/') + `/${iso.slice(0, 4)}`;
   const index = (year: number) =>
@@ -62,6 +63,8 @@ function clerk(listed: Listed[], made: Record<string, ParsedFiling | Error> = {}
     const pdf = /\/ptr-pdfs\/(\d{4})\/(\d+)\.pdf$/.exec(url);
     if (pdf && named.some((l) => url === pdfUrl(l.year, l.docId))) {
       const docId = pdf[2];
+      const status = made[docId];
+      if (typeof status === 'number') return new Response(status === 404 ? 'Not Found' : 'Gone', { status });
       return new Response(docId in made ? strToU8(`made-up:${docId}`) : new Uint8Array(readFileSync(path.join(FIXTURES, `${docId}.pdf`))));
     }
     return new Response('Not Found', { status: 404 });
@@ -71,6 +74,7 @@ function clerk(listed: Listed[], made: Record<string, ParsedFiling | Error> = {}
     if (!madeUp) return parseHousePtr(pdf);
     const filing = made[madeUp[1]];
     if (filing instanceof Error) throw filing;
+    if (typeof filing === 'number') throw new Error('a PDF that was never served');
     return filing;
   };
   const archive = vi.fn(async (url: string) => snapshot(url));
@@ -127,18 +131,22 @@ const changesOf = (db: Db) =>
 const summary = (over: Partial<ImportSummary>): ImportSummary => ({
   filings: 0,
   alreadyImported: 0,
+  retried: 0,
+  archiveFailed: 0,
   calls: 0,
   amended: 0,
   withdrawn: 0,
   skipped: {},
   drafts: 0,
   draftReasons: {},
+  draftsResolved: 0,
   filingDateEstimated: 0,
   ...over,
 });
 
 const Y2024 = { from: '2024-01-01', to: '2024-12-31' };
 const MSFT_SALE = { assetName: 'Microsoft Corporation (MSFT)', ticker: 'MSFT', kind: 'sale', owner: 'spouse', tradeDate: '2024-05-15', rowText: 'SP Microsoft Corporation (MSFT) [ST] S 05/15/2024 06/03/2024 $1,001 - $15,000' } as const;
+const NWHR_BUY = { assetName: 'Nowhere Holdings (NWHR)', ticker: 'NWHR', rowText: 'Nowhere Holdings (NWHR) [ST] P 05/14/2024 06/03/2024 $1,001 - $15,000' } as const;
 const ABT_BUY = { assetName: 'Abbott Laboratories (ABT)', ticker: 'ABT', tradeDate: '2021-01-05', notifiedDate: '2021-02-08', rowText: 'Abbott Laboratories (ABT) [ST] P 01/05/2021 02/08/2021 $1,001 - $15,000' } as const;
 
 it('imports a filing: its stock trades and bought options become trade calls, and the filing is archived once', async () => {
@@ -194,11 +202,11 @@ it('rerunning the import inserts nothing new', async () => {
       { docId: '8216060', year: 2023, filingDate: '2023-08-09' }, // a paper filing: one draft
       { docId: '20030003', year: 2023, filingDate: '2023-08-10' },
     ],
-    { '20030003': filingOf([{ assetName: 'Nowhere Holdings (NWHR)', ticker: 'NWHR', tradeDate: '2023-08-01', notifiedDate: '2023-08-02' }]) },
+    { '20030003': filingOf([{ tradeDate: '2023-08-20', notifiedDate: '2023-08-21' }]) }, // dated after its filing: a draft
   );
   const window = { from: '2023-08-01', to: '2023-08-31' };
   expect(await importCongress(db, window, site.deps)).toEqual(
-    summary({ filings: 3, calls: 3, skipped: { option_written: 1 }, drafts: 2, draftReasons: { scanned: 1, unresolved_asset: 1 } }),
+    summary({ filings: 3, calls: 3, skipped: { option_written: 1 }, drafts: 2, draftReasons: { scanned: 1, bad_date: 1 } }),
   );
   const first = await stored(db);
   expect([first.calls.length, first.drafts.length, first.sources.length]).toEqual([3, 2, 5]);
@@ -566,6 +574,16 @@ it('a filing whose rows are all skipped is counted, and neither archived nor sto
   expect(await stored(db)).toEqual({ calls: [], drafts: [], sources: [], changes: [] });
 });
 
+it('a filing whose rows are skipped only once the asset table is asked is not archived either', async () => {
+  const { db } = await setup();
+  const site = clerk([{ docId: '20030001', year: 2024, filingDate: '2024-06-05' }], {
+    '20030001': filingOf([{ ...NWHR_BUY, assetTypeCode: 'OT' }, { assetTypeCode: 'GS' }]),
+  });
+  expect(await importCongress(db, Y2024, site.deps)).toEqual(summary({ filings: 1, skipped: { other_asset_type: 1, bond: 1 } }));
+  expect(site.archive).not.toHaveBeenCalled();
+  expect(await stored(db)).toEqual({ calls: [], drafts: [], sources: [], changes: [] });
+});
+
 it('a filing that fails while it is being stored leaves nothing of itself behind, and stops the import', async () => {
   const { db } = await setup();
   const site = clerk(
@@ -575,19 +593,26 @@ it('a filing that fails while it is being stored leaves nothing of itself behind
       { docId: '20030018', year: 2024, filingDate: '2024-06-07' },
     ],
     {
-      '20030001': filingOf([{}]),
-      // a draft first (unknown ticker), then a call that insertCall refuses: the archive stand-in gave no web link
-      '20030017': filingOf([{ assetName: 'Nowhere Holdings (NWHR)', ticker: 'NWHR' }, MSFT_SALE]),
+      '20030001': filingOf([{ tradeDate: '2024-05-20' }]), // Apple, bought on 20 May
+      // Apple bought on 14 May (its call goes before the stored one in their thread), a Microsoft sale (a new
+      // thread), then a row whose draft the database refuses
+      '20030017': filingOf([{}, MSFT_SALE, NWHR_BUY]),
       '20030018': filingOf([{}]),
     },
   );
-  site.archive.mockImplementation(async (url) => (url.includes('20030017') ? 'not a link' : snapshot(url)));
-  await expect(importCongress(db, Y2024, site.deps)).rejects.toThrow('The archived URL must be an http or https link');
+  await db.execute(sql`alter table draft add constraint refuse_one_row check (external_id <> 'house:20030017:2')`);
+  await expect(importCongress(db, Y2024, site.deps)).rejects.toMatchObject({
+    cause: { message: expect.stringContaining('refuse_one_row') },
+  });
 
+  // the two calls stored before the failing row are gone, with their sources, the new thread and the link
   const after = await stored(db);
-  expect(after.calls.map((c) => c.externalId)).toEqual(['house:20030001:0']); // the filing before it stays
+  expect(after.calls.map((c) => [c.externalId, c.previousCallId])).toEqual([['house:20030001:0', null]]); // the filing before it stays
+  expect(after.sources.map((s) => s.url)).toEqual([pdfUrl(2024, '20030001')]);
+  expect(await db.select().from(thread)).toHaveLength(1);
   expect(after.drafts).toEqual([]);
-  expect(after.sources).toHaveLength(1);
+  expect(after.changes).toEqual([]);
+  expect(site.requests().filter((r) => r.endsWith('.pdf'))).toHaveLength(2); // the filing after it was never read
 });
 
 it('a download that keeps failing stops the import with the reason', async () => {
@@ -617,4 +642,281 @@ it('refuses a window that is no pair of dates in order', async () => {
   await expect(importCongress(db, { from: '2024-02-01', to: '2024-01-31' }, site.deps)).rejects.toThrow('from 2024-02-01 is after to 2024-01-31');
   await expect(importCongress(db, { from: '1/1/2024', to: '2024-01-31' }, site.deps)).rejects.toThrow('from must be a date as YYYY-MM-DD');
   expect(site.fetchImpl).not.toHaveBeenCalled();
+});
+
+it('a listed filing whose PDF is gone → one unparsed_filing draft with reason pdf_missing, and the import goes on', async () => {
+  const { db, member } = await setup();
+  const site = clerk(
+    [
+      { docId: '20030021', year: 2024, filingDate: '2024-06-03' },
+      { docId: '20030022', year: 2024, filingDate: '2024-06-04' },
+      { docId: '20030001', year: 2024, filingDate: '2024-06-05' },
+    ],
+    { '20030021': 404, '20030022': 410, '20030001': filingOf([{}]) },
+  );
+  expect(await importCongress(db, Y2024, site.deps)).toEqual(
+    summary({ filings: 3, calls: 1, drafts: 2, draftReasons: { pdf_missing: 2 } }),
+  );
+  const drafts = await db.select().from(draft).innerJoin(source, eq(source.id, draft.sourceId)).orderBy(asc(draft.id));
+  expect(drafts.map((d) => d.draft)).toMatchObject([
+    {
+      kind: 'unparsed_filing',
+      reason: 'pdf_missing',
+      status: 'pending',
+      confidence: 'low',
+      externalId: 'house:20030021',
+      personId: member.id,
+      agentNotes: 'House Clerk request for PTR 20030021 failed: HTTP 404 Not Found\nListed filer: Sample, Dana (CA12), filing year 2024.',
+    },
+    { kind: 'unparsed_filing', reason: 'pdf_missing', externalId: 'house:20030022' },
+  ]);
+  // nothing to capture: the draft's source is the filing's link, with no archived copy
+  expect(drafts[0].source).toMatchObject({ url: pdfUrl(2024, '20030021'), archivedUrl: null, outlet: OUTLET, publishedAt: noon('2024-06-03') });
+  expect(site.archive.mock.calls).toEqual([[pdfUrl(2024, '20030001')]]);
+  expect((await db.select().from(call)).map((c) => c.externalId)).toEqual(['house:20030001:0']);
+  expect(site.requests().filter((r) => r.endsWith('.pdf'))).toHaveLength(3); // a missing PDF is asked for once
+
+  // the draft marks the filing as handled: the next run does not ask for it again
+  const first = await stored(db);
+  site.fetchImpl.mockClear();
+  expect(await importCongress(db, Y2024, site.deps)).toEqual(summary({ filings: 3, alreadyImported: 3 }));
+  expect(await stored(db)).toEqual(first);
+  expect(site.requests().filter((r) => r.endsWith('.pdf'))).toEqual([]);
+});
+
+async function addStock(db: Db, ticker: string, type: 'stock' | 'crypto' = 'stock') {
+  const [row] = await db.insert(asset).values({ ticker, name: `${ticker} Holdings`, type }).returning();
+  await db.insert(assetTicker).values({ assetId: row.id, ticker });
+  return row.id;
+}
+
+it('a row drafted for an unknown ticker is read again on a rerun: once the asset is known it is a call and the draft is discarded', async () => {
+  const { db } = await setup();
+  const site = clerk([{ docId: '20030001', year: 2024, filingDate: '2024-06-05' }], {
+    // a call, a row with an unknown ticker, and a row dated after the filing (a draft no rerun retries)
+    '20030001': filingOf([{}, NWHR_BUY, { ...MSFT_SALE, tradeDate: '2024-06-20' }]),
+  });
+  const url = pdfUrl(2024, '20030001');
+  expect(await importCongress(db, Y2024, site.deps)).toEqual(
+    summary({ filings: 1, calls: 1, drafts: 2, draftReasons: { unresolved_asset: 1, bad_date: 1 } }),
+  );
+  const first = await stored(db);
+  site.archive.mockClear();
+  site.fetchImpl.mockClear();
+
+  // nothing has changed: the filing is read again (one download, no archiving) and nothing is written
+  expect(await importCongress(db, Y2024, site.deps)).toEqual(summary({ filings: 1, retried: 1 }));
+  expect(await stored(db)).toEqual(first);
+  expect(site.requests().filter((r) => r.endsWith('.pdf'))).toEqual([`GET ${url}`]);
+
+  const nwhr = await addStock(db, 'NWHR');
+  expect(await importCongress(db, Y2024, site.deps)).toEqual(summary({ filings: 1, retried: 1, calls: 1, draftsResolved: 1 }));
+  const second = await stored(db);
+  expect(second.calls.map((c) => [c.externalId, c.assetId, c.direction])).toEqual([
+    ['house:20030001:0', expect.any(Number), 'bullish'],
+    ['house:20030001:1', nwhr, 'bullish'],
+  ]);
+  const newCall = second.calls[1];
+  // the new call rests on the archived copy the first run made
+  expect(second.sources.find((s) => s.id === newCall.sourceId)).toMatchObject({ url, archivedUrl: snapshot(url), publishedAt: noon('2024-06-05') });
+  expect(site.archive).not.toHaveBeenCalled();
+  expect(second.drafts.map((d) => [d.externalId, d.reason, d.status, d.agentNotes])).toEqual([
+    ['house:20030001:1', 'unresolved_asset', 'discarded', `Resolved on a rerun of the import: stored as call ${newCall.id}.`],
+    ['house:20030001:2', 'bad_date', 'pending', null],
+  ]);
+  // nothing else changed: the first call, the other draft and the sources of the first run are as they were
+  expect(second.calls[0]).toEqual(first.calls[0]);
+  expect(second.drafts[1]).toEqual(first.drafts[1]);
+  expect(second.sources.slice(0, first.sources.length)).toEqual(first.sources);
+  expect(second.sources).toHaveLength(first.sources.length + 1);
+  expect(second.changes).toEqual([]);
+
+  // a third run finds nothing left to retry: no download, nothing written
+  site.fetchImpl.mockClear();
+  expect(await importCongress(db, Y2024, site.deps)).toEqual(summary({ filings: 1, alreadyImported: 1 }));
+  expect(await stored(db)).toEqual(second);
+  expect(site.requests().filter((r) => r.endsWith('.pdf'))).toEqual([]);
+});
+
+it('rows drafted for an unmatched filer are read again once the member is known; a draft that still drafts keeps its place, with its new reason', async () => {
+  const { db, assets } = await setup();
+  const site = clerk([{ docId: '20030001', year: 2024, filingDate: '2024-06-05', last: 'Newcomer', first: 'Robin', stateDst: 'TX07' }], {
+    '20030001': filingOf([{}, NWHR_BUY]),
+  });
+  expect(await importCongress(db, Y2024, site.deps)).toEqual(
+    summary({ filings: 1, drafts: 2, draftReasons: { unmatched_member: 2 } }),
+  );
+  const [newcomer] = await db
+    .insert(person)
+    .values({
+      slug: 'robin-newcomer-n000001',
+      name: 'Robin Newcomer',
+      group: 'congress',
+      bioguideId: 'N000001',
+      names: { first: 'Robin', last: 'Newcomer' },
+      terms: [{ chamber: 'house', state: 'TX', district: 7, start: '2023-01-03', end: '2027-01-03' }],
+    })
+    .returning();
+
+  expect(await importCongress(db, Y2024, site.deps)).toEqual(summary({ filings: 1, retried: 1, calls: 1, draftsResolved: 1 }));
+  const calls = await db.select().from(call);
+  expect(calls.map((c) => [c.externalId, c.personId, c.assetId])).toEqual([['house:20030001:0', newcomer.id, assets.AAPL]]);
+  expect((await db.select().from(draft).orderBy(asc(draft.id))).map((d) => [d.externalId, d.reason, d.status, d.personId])).toEqual([
+    ['house:20030001:0', 'unmatched_member', 'discarded', null],
+    ['house:20030001:1', 'unresolved_asset', 'pending', newcomer.id], // the filer is known now; the ticker still is not
+  ]);
+  expect(await db.select().from(draft)).toHaveLength(2); // no second draft for the row that still drafts
+});
+
+it('a retried row that the asset table now says is no stock is skipped, and its draft discarded', async () => {
+  const { db } = await setup();
+  const site = clerk([{ docId: '20030001', year: 2024, filingDate: '2024-06-05' }], { '20030001': filingOf([NWHR_BUY]) });
+  await importCongress(db, Y2024, site.deps);
+  await addStock(db, 'NWHR', 'crypto');
+
+  expect(await importCongress(db, Y2024, site.deps)).toEqual(
+    summary({ filings: 1, retried: 1, skipped: { crypto: 1 }, draftsResolved: 1 }),
+  );
+  expect(await db.select().from(call)).toEqual([]);
+  expect((await db.select().from(draft)).map((d) => [d.status, d.agentNotes])).toEqual([
+    ['discarded', 'On a rerun of the import the row was skipped: crypto.'],
+  ]);
+});
+
+it('a retried row that is a stored call already is left alone, and so is its draft', async () => {
+  const { db, member } = await setup();
+  const site = clerk([{ docId: '20030001', year: 2024, filingDate: '2024-06-05' }], { '20030001': filingOf([NWHR_BUY]) });
+  await importCongress(db, Y2024, site.deps);
+  const nwhr = await addStock(db, 'NWHR');
+  // the row was published some other way (a reviewer's approval, say) and its draft was left pending
+  await db.insert(call).values({ externalId: 'house:20030001:0', personId: member.id, assetId: nwhr, type: 'trade', direction: 'bullish', tradeDate: '2024-05-14', madeAt: noon('2024-05-14') });
+  const first = await stored(db);
+
+  expect(await importCongress(db, Y2024, site.deps)).toEqual(summary({ filings: 1, retried: 1 }));
+  expect(await stored(db)).toEqual(first);
+});
+
+it('drafts with another reason or status are never touched: a filing with only such drafts is not read again', async () => {
+  const { db } = await setup();
+  const site = clerk(
+    [
+      { docId: '20030001', year: 2024, filingDate: '2024-06-05' },
+      { docId: '20030023', year: 2024, filingDate: '2024-06-06' },
+    ],
+    {
+      '20030001': filingOf([NWHR_BUY]), // unresolved_asset, then rejected by a reviewer
+      '20030023': filingOf([{ assetTypeCode: 'OP', option: null, ...NWHR_BUY }]), // unclear_option: for a person only
+    },
+  );
+  await importCongress(db, Y2024, site.deps);
+  await db.update(draft).set({ status: 'rejected' }).where(eq(draft.externalId, 'house:20030001:0'));
+  await addStock(db, 'NWHR');
+  const first = await stored(db);
+  site.fetchImpl.mockClear();
+
+  expect(await importCongress(db, Y2024, site.deps)).toEqual(summary({ filings: 2, alreadyImported: 2 }));
+  expect(await stored(db)).toEqual(first);
+  expect(site.requests().filter((r) => r.endsWith('.pdf'))).toEqual([]);
+});
+
+it('waits at least 5 seconds between two Save Page Now captures', async () => {
+  const { db } = await setup();
+  const site = clerk([
+    { docId: '8216060', year: 2014, filingDate: '2014-07-23' }, // paper filings: no PDF is downloaded, each is archived
+    { docId: '8216061', year: 2014, filingDate: '2014-07-24' },
+    { docId: '8216062', year: 2014, filingDate: '2014-07-25' },
+  ]);
+  await importCongress(db, { from: '2014-07-01', to: '2014-07-31' }, site.deps);
+  expect(site.archive).toHaveBeenCalledTimes(3);
+  // the two listings (1 s between the Clerk's requests), then a pause before the second and third capture
+  expect(site.pauses).toEqual([1000, 1000, 1000, 5000, 5000]);
+});
+
+it('a filing that cannot be archived is not stored and is counted; the import goes on, and a later run stores it', async () => {
+  const { db } = await setup();
+  const site = clerk(
+    [
+      { docId: '20030001', year: 2024, filingDate: '2024-06-05' },
+      { docId: '20030024', year: 2024, filingDate: '2024-06-06' },
+      { docId: '8216060', year: 2024, filingDate: '2024-06-07' }, // a paper filing
+      { docId: '20030025', year: 2024, filingDate: '2024-06-08' },
+    ],
+    { '20030001': filingOf([{}]), '20030024': filingOf([MSFT_SALE, { assetTypeCode: 'GS' }]), '20030025': filingOf([{}]) },
+  );
+  const down = (docId: string) => async (url: string) => {
+    if (url.includes(docId)) throw new Error(`Save Page Now failed for ${url}: HTTP 429`);
+    return snapshot(url);
+  };
+  site.archive.mockImplementation(down('20030024'));
+  expect(await importCongress(db, Y2024, site.deps)).toEqual(
+    summary({ filings: 4, archiveFailed: 1, calls: 2, drafts: 1, draftReasons: { scanned: 1 } }), // its bond row is not counted either
+  );
+  expect((await db.select().from(call).orderBy(asc(call.id))).map((c) => c.externalId)).toEqual(['house:20030001:0', 'house:20030025:0']);
+
+  // Save Page Now answers again: the next run stores the filing that was left out
+  site.archive.mockImplementation(async (url) => snapshot(url));
+  expect(await importCongress(db, Y2024, site.deps)).toEqual(
+    summary({ filings: 4, alreadyImported: 3, calls: 1, skipped: { bond: 1 } }),
+  );
+  expect((await db.select().from(call).orderBy(asc(call.id))).map((c) => c.externalId)).toEqual([
+    'house:20030001:0',
+    'house:20030025:0',
+    'house:20030024:0',
+  ]);
+});
+
+it('three filings in a row that cannot be archived stop the run: Save Page Now is down', async () => {
+  const { db } = await setup();
+  const one = filingOf([{}]);
+  const site = clerk(
+    [
+      { docId: '20030001', year: 2024, filingDate: '2024-06-01' },
+      { docId: '20030026', year: 2024, filingDate: '2024-06-02' },
+      { docId: '20030027', year: 2024, filingDate: '2024-06-03' },
+      { docId: '20030028', year: 2024, filingDate: '2024-06-04' },
+      { docId: '8216060', year: 2024, filingDate: '2024-06-05' },
+      { docId: '20030029', year: 2024, filingDate: '2024-06-06' },
+      { docId: '20030030', year: 2024, filingDate: '2024-06-07' },
+    ],
+    { '20030001': one, '20030026': one, '20030027': one, '20030028': one, '20030029': one, '20030030': one },
+  );
+  // one failure, a success (the count starts again), then three failures: two filings and a scan
+  const failing = ['20030001', '20030027', '20030028', '8216060'];
+  site.archive.mockImplementation(async (url) => {
+    if (failing.some((docId) => url.includes(docId))) throw new Error(`Save Page Now failed for ${url}: HTTP 503`);
+    return snapshot(url);
+  });
+  await expect(importCongress(db, Y2024, site.deps)).rejects.toThrow(
+    'Save Page Now failed for 3 filings in a row (last: Save Page Now failed for https://disclosures-clerk.house.gov/public_disc/ptr-pdfs/2024/8216060.pdf: HTTP 503). Nothing of them was stored; run the import again later.',
+  );
+  expect(site.archive).toHaveBeenCalledTimes(5); // the filings after the third failure are not tried
+  expect((await db.select().from(call)).map((c) => c.externalId)).toEqual(['house:20030026:0']);
+  expect(await db.select().from(draft)).toEqual([]);
+});
+
+it('among several matches a deleted or amended row prefers the call with its own disclosed range', async () => {
+  const { db } = await setup();
+  const larger = { ...ABT_BUY, amountRange: '$15,001 - $50,000' };
+  const site = clerk(
+    [
+      { docId: '20018175', year: 2021, filingDate: '2021-02-13' },
+      { docId: '20030031', year: 2021, filingDate: '2021-03-01' },
+      { docId: '20030032', year: 2021, filingDate: '2021-03-02' },
+    ],
+    {
+      '20018175': filingOf([ABT_BUY, larger, larger, ABT_BUY]), // two trades of each range on one day
+      '20030031': filingOf([{ ...larger, status: 'deleted' }]),
+      '20030032': filingOf([{ ...larger, status: 'amended' }, { ...ABT_BUY, amountRange: '$50,001 - $100,000', status: 'amended' }]),
+    },
+  );
+  expect(await importCongress(db, { from: '2021-01-01', to: '2021-12-31' }, site.deps)).toEqual(
+    summary({ filings: 3, calls: 4, withdrawn: 1, amended: 2 }),
+  );
+  const rows = await callsWithSources(db);
+  expect(rows.map((r) => [r.call.externalId, r.call.amountRange, r.call.notScorableReason, r.source.url.slice(-12)])).toEqual([
+    ['house:20018175:0', '$1,001 - $15,000', null, '20018175.pdf'],
+    ['house:20018175:1', '$15,001 - $50,000', null, '20030032.pdf'], // amended by the row with its range: the other is withdrawn
+    ['house:20018175:2', '$15,001 - $50,000', 'withdrawn', '20018175.pdf'], // the newest of the two with the deleted row's range, not the newest call
+    ['house:20018175:3', '$50,001 - $100,000', null, '20030032.pdf'], // no call has the new range: the newest match
+  ]);
 });

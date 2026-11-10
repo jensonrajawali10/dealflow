@@ -52,10 +52,12 @@ function report(args: ImportArgs, s: ImportSummary): string {
   const skipped = Object.values(s.skipped).reduce((sum, n) => sum + n, 0);
   return [
     `Congress import, ${args.chambers.join(' and ')} filings from ${args.from} to ${args.to}`,
-    `Filings: ${s.filings} in the window, ${s.alreadyImported} already imported`,
+    `Filings: ${s.filings} in the window, ${s.alreadyImported} already imported, ${s.retried} read again for their retryable drafts`,
+    `Filings left for a later run because Save Page Now failed: ${s.archiveFailed}`,
     `Calls stored: ${s.calls}; corrected by amended rows: ${s.amended}; withdrawn by deleted rows: ${s.withdrawn}`,
     `Rows skipped: ${skipped} (${byReason(s.skipped)})`,
     `Drafts for review: ${s.drafts} (${byReason(s.draftReasons)})`,
+    `Drafts of earlier runs settled on this one: ${s.draftsResolved}`,
     `Filings stored with an estimated filing date: ${s.filingDateEstimated}`,
   ].join('\n');
 }

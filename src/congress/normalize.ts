@@ -1,5 +1,5 @@
 // Turns one transaction row of a House periodic transaction report into a trade call, a skip or a draft.
-import { resolveAsset } from '../core/assets';
+import { resolveAsset, type Asset } from '../core/assets';
 import { countSentences, MAX_EXCERPT_SENTENCES, type NewCall, type NewSource } from '../core/calls';
 import type { NewDraft } from '../core/drafts';
 import type { Direction } from '../core/types';
@@ -37,6 +37,11 @@ const TRADABLE_CODES = new Set([
   'EF', // exchange-traded funds
   'OP', // options: the trade is read on the underlying asset
 ]);
+/**
+ * Codes that say too little: "other" holds ETFs and options among much else, and a REIT can be listed or not. The
+ * asset table decides: a row it knows as a stock or an ETF goes on, any other is skipped as `other_asset_type`.
+ */
+const UNDECIDED_CODES = new Set(['OT', 'RE']);
 /** Codes that name a kind of asset the scorecard leaves out, by skip reason. Any other code is `other_asset_type`. */
 const SKIPPED_CODES: Record<string, string> = {
   CS: 'bond', // corporate securities: bonds and notes
@@ -54,16 +59,39 @@ const SKIPPED_CODES: Record<string, string> = {
 /**
  * Why a row is never imported, from the row alone, or null when it may be: an exchange, a trade before 2012, an
  * asset type other than a stock or an ETF, or an option that was written or sold. The first that applies names it.
+ * An [OT] or [RE] row gets null here: resolveRow asks the asset table.
  */
 export function skipReason(t: RawTrade): string | null {
   if (t.kind === 'exchange') return 'exchange';
   if (t.tradeDate < CONGRESS_FROM) return 'pre_2012';
-  if (t.assetTypeCode !== null && !TRADABLE_CODES.has(t.assetTypeCode)) {
-    return SKIPPED_CODES[t.assetTypeCode] ?? 'other_asset_type';
+  const code = t.assetTypeCode;
+  if (code !== null && !TRADABLE_CODES.has(code) && !UNDECIDED_CODES.has(code)) {
+    return SKIPPED_CODES[code] ?? 'other_asset_type';
   }
   if (t.option?.action === 'sell') return 'option_written';
   return null;
 }
+
+/**
+ * skipReason, plus what only the asset table tells. A row whose asset is in the table as something other than a
+ * stock or an ETF is skipped (`crypto`, else `other_asset_type`); so is an [OT] or [RE] row whose asset the table
+ * does not know, which is not worth a person's look. Otherwise: the asset, or null when the table has none.
+ */
+export async function resolveRow(t: RawTrade, db: Db): Promise<{ skip: string } | { asset: Asset | null }> {
+  const skip = skipReason(t);
+  if (skip) return { skip };
+  const asset = await findAsset(t, db);
+  const tradable = asset !== null && (asset.type === 'stock' || asset.type === 'etf');
+  if (t.assetTypeCode !== null && UNDECIDED_CODES.has(t.assetTypeCode)) return tradable ? { asset } : { skip: 'other_asset_type' };
+  if (asset && !tradable) return { skip: asset.type === 'crypto' ? 'crypto' : 'other_asset_type' };
+  return { asset };
+}
+
+/**
+ * Layout A filings carry no asset type code, so an option shows only in the asset name ("S&P 500 DEC 16 1900
+ * PUT"). The word alone does not say what was traded (a bond name can hold "CALL MAKE WHOLE"), so a person looks.
+ */
+const OPTION_WORD = /\b(?:put|call)s?\b/i;
 
 /** Every importer draft waits for a person: low confidence is always reviewed. */
 const DRAFT = { feed: 'congress', kind: 'call', confidence: 'low' } as const;
@@ -79,10 +107,10 @@ export function asDraft(
 
 /**
  * The trade call a row states, for the member who filed it.
- * - Skipped, with the reason: see skipReason, plus a row whose asset is in the asset table as something other
- *   than a stock or an ETF (`crypto`, else `other_asset_type`).
+ * - Skipped, with the reason: see skipReason and resolveRow.
  * - A draft for a person to look at, with the first reason that applies: `unmatched_member` (no member given),
- *   `unclear_option` (an option row that names no single side: never read as a stock trade), `unresolved_asset`
+ *   `unclear_option` (an option row that names no single side, or a row with no asset type code whose name says
+ *   PUT or CALL: never read as a stock trade), `unresolved_asset`
  *   (neither the ticker on the trade date nor the name is in the asset table; no asset is created here),
  *   `bad_date` (traded after the filing date), `long_excerpt` (the row is more than two sentences; it is kept
  *   whole, not cut).
@@ -91,14 +119,10 @@ export function asDraft(
  *   source and the row as the excerpt.
  */
 export async function toNewCall(t: RawTrade, member: Person | null, filing: Filing, db: Db): Promise<Normalized> {
-  const skip = skipReason(t);
-  if (skip) return { skip };
-
-  const asset = await findAsset(t, db);
-  if (asset && asset.type !== 'stock' && asset.type !== 'etf') {
-    return { skip: asset.type === 'crypto' ? 'crypto' : 'other_asset_type' };
-  }
-  const unclearOption = t.assetTypeCode === 'OP' && t.option === null;
+  const resolved = await resolveRow(t, db);
+  if ('skip' in resolved) return resolved;
+  const { asset } = resolved;
+  const unclearOption = t.assetTypeCode === 'OP' ? t.option === null : t.assetTypeCode === null && OPTION_WORD.test(t.assetName);
 
   const fields = {
     ...(member ? { personId: member.id } : {}),
@@ -137,7 +161,7 @@ function directionOf(t: RawTrade): Direction {
  * The asset a row names: by its ticker on the trade date, else by its name, else by its name without the
  * parenthesized group that ends it ("... Series D (SCHW$D)": a preferred-share symbol is no ticker).
  */
-async function findAsset(t: RawTrade, db: Db) {
+async function findAsset(t: RawTrade, db: Db): Promise<Asset | null> {
   const on = t.tradeDate;
   const found = await resolveAsset(db, { ticker: t.ticker ?? undefined, name: t.assetName, on });
   if (found) return found;

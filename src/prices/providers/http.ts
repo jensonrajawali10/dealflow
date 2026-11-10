@@ -13,8 +13,23 @@ export type HttpOptions = HttpDeps & {
 };
 
 /**
+ * A request that failed for good. `status` is the HTTP status of the last answer, so a caller can tell a file
+ * that is gone (404, 410) from a server in trouble; undefined when the last attempt got no answer (a network
+ * error or a timeout).
+ */
+export class HttpError extends Error {
+  readonly status: number | undefined;
+
+  constructor(message: string, status?: number) {
+    super(message);
+    this.name = 'HttpError';
+    this.status = status;
+  }
+}
+
+/**
  * GET (or a read-only POST) with a few retries on 429, 5xx, network errors and timeouts; a 429 waits as long as
- * its Retry-After says (at most 60 s). Returns the body text; throws a clear error otherwise.
+ * its Retry-After says (at most 60 s). Returns the body text; throws an HttpError with a clear message otherwise.
  */
 export function getText(label: string, url: string, what: string, opts: HttpOptions = {}): Promise<string> {
   return fetchWithRetries(label, url, what, opts, (res) => res.text());
@@ -36,6 +51,7 @@ async function fetchWithRetries<T>(
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   let lastError = '';
+  let lastStatus: number | undefined;
   let waitMs = 0;
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
     if (attempt > 0) await sleep(waitMs);
@@ -46,6 +62,7 @@ async function fetchWithRetries<T>(
       res = await fetchFn(url, { method: opts.method, headers: opts.headers, body: opts.body, signal });
       if (res.ok) return await read(res);
     } catch (err) {
+      lastStatus = undefined;
       lastError = signal.aborted
         ? `timed out after ${timeoutMs} ms`
         : `network error: ${err instanceof Error ? err.message : String(err)}`;
@@ -53,10 +70,11 @@ async function fetchWithRetries<T>(
     }
     const body = (await res.text().catch(() => '')).slice(0, 200);
     lastError = `HTTP ${res.status} ${body}`.trim();
+    lastStatus = res.status;
     if (res.status === 429) waitMs = retryAfterMs(res) ?? waitMs;
     else if (res.status < 500) break;
   }
-  throw new Error(`${label} request for ${what} failed: ${lastError}`);
+  throw new HttpError(`${label} request for ${what} failed: ${lastError}`, lastStatus);
 }
 
 /** Retry-After as a number of seconds, capped at 60 s; undefined when missing or not in seconds. */
