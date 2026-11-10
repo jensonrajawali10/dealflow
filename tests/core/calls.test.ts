@@ -214,6 +214,7 @@ describe('countSentences', () => {
     // every word added after R5, each mid-sentence (not before " - ")
     ['Apollo Bros. Intl. Natl. Assn. Mtg. Hldgs. Pfd. Grp. Mfg. Svcs. Cos. Ph.D. ADR. Ord. Ser. Var. Nt. Gtd. Sub. Conv. Cv. Common Stock', 1],
     ['Acme Ind. - Common Stock (ACME)', 1], // a period before " - " never ends a sentence, listed or not
+    ['MSFT [OP] P 10/01/2018 10/05/2018 $1,001 - $15,000 Call options, strike $110, Exp. 11/16/18', 1], // an option's expiry
     ['Stocks rose 3.5% today. I would buy more.', 2],
     ['Apple will hit $4T. Buy it. Sell Microsoft.', 3], // one letter after a digit or "$" is an amount, not an initial
     ['Revenue could reach $3B. Buy it.', 2],

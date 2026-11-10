@@ -36,6 +36,7 @@ const REASON_ORIGIN = {
   same_day_reversal: 'scored',
   closing_trade: 'scored',
   split: 'scored',
+  withdrawn: 'stored',
 } satisfies Record<NotScorableReason, 'stored' | 'scored'>;
 
 /** Rows per statement: an outcome row binds 16 values, well under the Postgres limit of 65,535 per statement. */

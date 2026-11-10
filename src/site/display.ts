@@ -1,4 +1,4 @@
-import type { CallType, Direction, Group, NotScorableReason } from '../core/types';
+import type { CallType, Direction, Group, NotScorableReason, TradeOwner } from '../core/types';
 import { nyDate } from '../prices/calendar';
 import type { PortfolioDay } from '../scoring/portfolio';
 import type { Board, PersonStatsView, VerdictView } from './queries';
@@ -53,6 +53,14 @@ const REASON_TEXT: Record<NotScorableReason, string> = {
   same_day_reversal: 'same-day reversal',
   closing_trade: 'closing trade',
   split: 'split target',
+  withdrawn: 'withdrawn by the filer',
+};
+
+const OWNER_TEXT: Record<TradeOwner, string> = {
+  self: 'Own account',
+  spouse: 'Spouse’s account',
+  joint: 'Joint account',
+  dependent: 'Dependent child’s account',
 };
 
 const GROUP_TEXT: Record<Group, string> = {
@@ -77,6 +85,9 @@ const FIELD_TEXT: Record<string, string> = {
   deadline_moved: 'Deadline moved',
   not_scorable_reason: 'Reason it is not scorable',
   external_id: 'Filing reference',
+  owner: 'Account owner',
+  amount_range: 'Disclosed amount',
+  claim_topic: 'Claim topic',
   'source.url': 'Source link',
   'source.archived_url': 'Archived copy',
   'source.outlet': 'Outlet',
@@ -106,6 +117,15 @@ export function verdictText(v: VerdictView): string {
 /** Why a call can't be scored, in plain words. */
 export function reasonText(reason: NotScorableReason): string {
   return REASON_TEXT[reason] ?? reason.replaceAll('_', ' ');
+}
+
+/**
+ * Whose account a filed trade was in and its disclosed value range: "Spouse’s account · $1,001 - $15,000". Null
+ * for a call with neither (any call that is no filed trade).
+ */
+export function tradeAccountText(owner: TradeOwner | null, amountRange: string | null): string | null {
+  const parts = [owner && (OWNER_TEXT[owner] ?? owner), amountRange].filter(Boolean);
+  return parts.length > 0 ? parts.join(' · ') : null;
 }
 
 export function groupText(group: Group): string {

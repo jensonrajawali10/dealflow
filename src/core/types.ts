@@ -15,6 +15,7 @@ export const NOT_SCORABLE_REASONS = [
   'same_day_reversal',
   'closing_trade',
   'split',
+  'withdrawn', // a filed trade its filer later withdrew (a Deleted row in a later filing)
 ] as const;
 export const TRADE_ROLES = ['opens', 'closes', 'reaffirms'] as const;
 /** Who held a traded asset: the member (self), a spouse, a joint account or a dependent child. */

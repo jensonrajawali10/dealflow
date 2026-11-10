@@ -40,7 +40,7 @@ type ValidFields = PatchedFields & Pick<CallFields, 'personId' | 'type' | 'madeA
 type CallRow = typeof call.$inferSelect;
 type Change = { field: string; oldValue: string | null; newValue: string | null };
 /** A database or an open transaction. */
-type Conn = PgDatabase<PgQueryResultHKT, typeof schema>;
+export type Conn = PgDatabase<PgQueryResultHKT, typeof schema>;
 
 /** The column behind each NewCall field, in change-log order. Typed as a full record, so no field is missed. */
 const CALL_COLUMNS = {
@@ -84,19 +84,20 @@ const REQUIRED_BY_TYPE: Record<CallType, CallField[]> = {
 const THREADED_TYPES: readonly CallType[] = ['stance', 'trade', 'target'];
 /** Fields that decide a call's thread and its place in it. */
 const THREAD_FIELDS: readonly CallField[] = ['personId', 'assetId', 'type', 'madeAt'];
-const MAX_EXCERPT_SENTENCES = 2;
+export const MAX_EXCERPT_SENTENCES = 2;
 /** Advisory lock that serializes call writes, so a thread is created once and previous-call links stay consistent. */
 const CALL_WRITES_LOCK = 7_301_001;
 
 /**
  * Abbreviations that don't end a sentence: ruling R5's list, then words common in security and person names
- * ("Federal Natl. Mtg. Assn. - Pfd. Series S", "Warner Bros.", "Ph.D."). Initialisms such as U.S., L.P., e.g. and
- * i.e. are matched by shape.
+ * ("Federal Natl. Mtg. Assn. - Pfd. Series S", "Warner Bros.", "Ph.D.") and in the option rows of filings.
+ * Initialisms such as U.S., L.P., e.g. and i.e. are matched by shape.
  */
 const ABBREVIATIONS = new Set([
   ...['inc', 'corp', 'co', 'ltd', 'jr', 'sr', 'mr', 'mrs', 'ms', 'dr', 'st', 'no', 'vs', 'etc', 'cl'],
   ...['bros', 'intl', 'natl', 'assn', 'mtg', 'hldgs', 'pfd', 'grp', 'mfg', 'svcs', 'cos', 'ph.d'],
   ...['adr', 'ord', 'ser', 'var', 'nt', 'gtd', 'sub', 'conv', 'cv'],
+  'exp', // an option's expiry in a filing row: "Exp. 11/16/18"
 ]);
 const INITIALISM = /^(?:[a-z]\.)+$/i;
 /** A whole run of end punctuation, any closing quotes or brackets, then whitespace before more text. */
@@ -140,9 +141,9 @@ function endsAbbreviation(text: string, index: number): boolean {
  * target calls join the thread of their person and asset (created on first use). A thread's calls are in
  * (made_at, id) order, the order scoring uses, and each links to the call just before it, so calls made at the
  * same moment chain by id (ruling R9e). A call that arrives late also becomes the previous call of the call just
- * after it. Throws on invalid input and writes nothing.
+ * after it. Throws on invalid input and writes nothing. Inside a caller's transaction it is one step of it.
  */
-export async function insertCall(db: Db, c: NewCall): Promise<number> {
+export async function insertCall(db: Db | Conn, c: NewCall): Promise<number> {
   const { source: newSource, ...fields } = c;
   validateFields(fields);
   validateSource(newSource);
@@ -171,7 +172,7 @@ export async function insertCall(db: Db, c: NewCall): Promise<number> {
  * thread. The result is validated like insertCall, so clearing a required field fails; nothing is written on
  * failure.
  */
-export async function updateCall(db: Db, callId: number, patch: CallPatch, reason: string): Promise<void> {
+export async function updateCall(db: Db | Conn, callId: number, patch: CallPatch, reason: string): Promise<void> {
   if (isBlank(reason)) throw new Error('updateCall needs a reason; it is shown in the public change log');
   const { source: newSource, ...fieldPatch } = patch;
   if (newSource === null) throw new Error("source can't be cleared");

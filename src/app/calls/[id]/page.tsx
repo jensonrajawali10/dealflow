@@ -8,6 +8,7 @@ import {
   ReaffirmNote,
   SourceLinks,
   ThreadLinks,
+  TradeAccount,
   VerdictBadge,
   VerdictBadges,
   WhatHappened,
@@ -70,6 +71,7 @@ export default async function CallReceipt({ params }: PageProps<'/calls/[id]'>) 
             </>
           )}
         </p>
+        <TradeAccount call={call} />
         <VerdictBadges view={page} />
       </header>
 

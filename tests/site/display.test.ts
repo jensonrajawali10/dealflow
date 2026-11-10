@@ -3,6 +3,7 @@ import { NOT_SCORABLE_REASONS } from '../../src/core/types';
 import type { personStats } from '../../src/db/schema';
 import {
   callHeadline,
+  changeFieldText,
   formatDay,
   formatMadeAt,
   formatMoney,
@@ -14,6 +15,7 @@ import {
   initials,
   safeHref,
   reasonText,
+  tradeAccountText,
   verdictText,
 } from '../../src/site/display';
 import type { PortfolioDay } from '../../src/scoring/portfolio';
@@ -66,7 +68,23 @@ it('verdict copy reads "Right" or "Wrong under rule N" and gives the not-scorabl
     'same-day reversal',
     'closing trade',
     'split target',
+    'withdrawn by the filer',
   ]);
+});
+
+it('a trade says whose account it was in and the disclosed range, when the filing gave them', () => {
+  expect(tradeAccountText('spouse', '$1,001 - $15,000')).toBe('Spouse’s account · $1,001 - $15,000');
+  expect(tradeAccountText('self', '$15,001 - $50,000')).toBe('Own account · $15,001 - $50,000');
+  expect(tradeAccountText('joint', '$1,000,001 - $5,000,000')).toBe('Joint account · $1,000,001 - $5,000,000');
+  expect(tradeAccountText('dependent', null)).toBe('Dependent child’s account');
+  expect(tradeAccountText(null, '$1,001 - $15,000')).toBe('$1,001 - $15,000');
+  expect(tradeAccountText(null, null)).toBeNull(); // a call that is no filed trade shows no such line
+});
+
+it('change-log entries name the owner and the disclosed amount in plain words', () => {
+  expect(changeFieldText('owner')).toBe('Account owner');
+  expect(changeFieldText('amount_range')).toBe('Disclosed amount');
+  expect(changeFieldText('claim_topic')).toBe('Claim topic');
 });
 
 it('headline stats show CAGR and gap only for a portfolio spanning at least 365 days, else the total return so far', () => {

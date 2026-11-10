@@ -9,6 +9,7 @@ import {
   formatPercent,
   formatPoints,
   safeHref,
+  tradeAccountText,
   verdictText,
 } from '../display';
 import type { CallLink, CallView, SourceView, VerdictView } from '../queries';
@@ -35,6 +36,7 @@ export function CallCard({ view }: { view: CallView }) {
         <VerdictBadges view={view} />
       </div>
       <p className={styles.meta}>Made {formatMadeAt(c.madeAt)}</p>
+      <TradeAccount call={c} />
       <ReaffirmNote view={view} />
       <Quote source={view.source} />
       <SourceLinks source={view.source} label={callHeadline(c, asset)} />
@@ -42,6 +44,12 @@ export function CallCard({ view }: { view: CallView }) {
       <ThreadLinks before={view.before} after={view.after} />
     </article>
   );
+}
+
+/** For a filed trade: whose account it was in and the disclosed value range. Nothing for any other call. */
+export function TradeAccount({ call }: { call: Pick<CallView['call'], 'owner' | 'amountRange'> }) {
+  const text = tradeAccountText(call.owner, call.amountRange);
+  return text ? <p className={styles.meta}>{text}</p> : null;
 }
 
 export function VerdictBadge({ verdict }: { verdict: VerdictView }) {

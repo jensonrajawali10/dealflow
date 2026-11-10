@@ -106,6 +106,28 @@ True of all three:
 4. **Owner codes:** `SP` spouse, `JT` joint, `DC` dependent child, blank is the filer (`self`).
 5. **Options:** `[OP]` with the side in the Description; P or S in the type column buys or sells the option.
 
+## Asset type codes: what the importer does with each (Task 5)
+
+Only stocks and ETFs become calls. `skipReason` in `src/congress/normalize.ts` decides from the row's `[XX]` code first; the asset table (`resolveAsset`) decides the rest. The codes and their meanings are the House Clerk's list (`https://fd.house.gov/reference/asset-type-codes.aspx`, 48 codes, read on 2026-11-10). The filings examined above use ST, OP, CS, GS, OT, OI, CT and EF; the other codes in the table were not seen in them.
+
+| Code | Clerk's meaning | Importer |
+|---|---|---|
+| `ST` | Stocks, ADRs included | Goes on to the asset table |
+| `EF` | Exchange-traded funds | Goes on to the asset table |
+| `OP` | Options | A bought call or put is a call on the underlying asset, which goes on to the asset table. A sold option is skipped (`option_written`). No single side named: draft `unclear_option` |
+| `CS`, `GS`, `AB` | Corporate securities (bonds and notes), government securities and agency debt, asset-backed securities | Skipped: `bond` |
+| `MF`, `HE`, `HN` | Mutual funds, hedge funds and private equity funds | Skipped: `fund` |
+| `CT` | Cryptocurrency | Skipped: `crypto`, with a ticker or not |
+| `PS`, `OI`, `OL` | Stock (not publicly traded), ownership interest (holding investments), ownership interest (engaged in a trade or business) | Skipped: `private_company` |
+| any other code (`OT`, `RE`, `ET`, `RS`, `RP`, ...) | Other, REITs, exchange-traded notes, restricted stock units, real property and the rest of the list | Skipped: `other_asset_type` |
+| no code (layout A) | | The asset table decides |
+
+On the asset table: an asset found there as a stock or an ETF makes the row a call. One found as anything else is skipped (`crypto`, else `other_asset_type`). One not found makes the row a draft with reason `unresolved_asset`; the importer creates no assets.
+
+Known losses of this table:
+- An ETF filed as `[OT]` (20017260) and a listed REIT filed as `[RE]` are skipped as `other_asset_type`. The import summary counts them, so the backfill report shows how many rows that is.
+- A layout A bond has no code and no ticker, so it becomes an `unresolved_asset` draft, not a `bond` skip (two rows in 20005825).
+
 ## Fixtures (`tests/fixtures/congress/house/`)
 
 | File | Filed | Layout | Why |

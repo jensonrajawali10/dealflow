@@ -298,6 +298,35 @@ describe('scoreAll', () => {
     expect(await outcomeOf(db, stale)).toMatchObject({ rule: 1, verdict: 'open', entryDate: '2025-01-09', notScorableReason: null });
   });
 
+  it('keeps a trade its filer withdrew not scorable, and opens no position for it (ruling R2-17)', async () => {
+    const db = await createTestDb();
+    const dates = weekdays('2025-01-02', '2025-01-31');
+    await addSpy(db, steady(dates, 100));
+    const stock = await addAsset(db, { ticker: 'SSS', name: 'Sigma Corp', type: 'stock' }, step(dates, '2025-01-15', 10, 12));
+    const member = await addPerson(db, 'sample-member', 'congress');
+    const buy = (tradeDate: string, over: Partial<typeof call.$inferInsert> = {}) =>
+      addCall(db, { personId: member, assetId: stock, type: 'trade', direction: 'bullish', tradeDate, madeAt: tradeMadeAt(tradeDate), ...over });
+    // Withdrawn by a later filing, after an earlier run had scored it as the purchase that opened the position.
+    const withdrawn = await buy('2025-01-06', { notScorableReason: 'withdrawn', status: 'open', tradeRole: 'opens' });
+    const kept = await buy('2025-01-08');
+
+    for (const run of [1, 2]) {
+      await scoreAll(db, '2025-01-31');
+      expect(await statusOf(db, withdrawn), `run ${run}`).toEqual({ status: 'not_scorable', reason: 'withdrawn' });
+      expect(await outcomeOf(db, withdrawn)).toMatchObject({ rule: 4, verdict: 'not_scorable', notScorableReason: 'withdrawn', entryDate: null });
+    }
+    // The kept purchase opens the position itself, on its own date: there is no earlier one for it to reaffirm.
+    const [withdrawnRow] = await db.select().from(call).where(eq(call.id, withdrawn));
+    expect(withdrawnRow).toMatchObject({ tradeRole: null, reaffirmsCallId: null });
+    const [keptRow] = await db.select().from(call).where(eq(call.id, kept));
+    expect(keptRow).toMatchObject({ status: 'open', tradeRole: 'opens', reaffirmsCallId: null });
+    expect(await outcomeOf(db, kept)).toMatchObject({ verdict: 'open', entryDate: '2025-01-08' });
+    // The portfolio's first day is the one after the kept trade's entry; a position from the withdrawn trade
+    // would start it on 2025-01-07.
+    expect((await daysOf(db, member))[0].date).toBe('2025-01-09');
+    expect(await statsOf(db, member)).toMatchObject({ allCalls: 2, scorableCalls: 1 });
+  });
+
   it('sides a target by the raw level when made, and judges S&P 500 trackers on their own return', async () => {
     const db = await createTestDb();
     const dates = weekdays('2025-01-02', '2025-01-10');
