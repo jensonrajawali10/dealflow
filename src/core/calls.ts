@@ -234,7 +234,7 @@ function validateSource(s: NewSource): void {
 }
 
 /** Source links are shown on public pages, so only web links go in (never javascript: or data: URLs). */
-function isWebUrl(v: string): boolean {
+export function isWebUrl(v: string): boolean {
   try {
     return ['http:', 'https:'].includes(new URL(v).protocol);
   } catch {

@@ -1,0 +1,119 @@
+import Link from 'next/link';
+import { connection } from 'next/server';
+import admin from '@/admin/admin.module.css';
+import { getOverview, listWaiting, type QueueRow } from '@/admin/queries';
+import { requireAdmin } from '@/admin/session';
+import { siteDb } from '@/site/db';
+import styles from '@/site/site.module.css';
+import { logout } from './actions';
+
+/** `?job=12` for a job, `?job=none` for the importer drafts; anything else shows no list. */
+function jobParam(raw: string | string[] | undefined): number | null | undefined {
+  if (raw === 'none') return null;
+  return typeof raw === 'string' && /^[1-9]\d{0,8}$/.test(raw) ? Number(raw) : undefined;
+}
+
+/** The review queue: every job's spot-check progress and error rate, and the drafts of the job picked. */
+export default async function ReviewQueue({ searchParams }: PageProps<'/admin/review'>) {
+  await connection();
+  await requireAdmin();
+  const db = siteDb();
+  const picked = jobParam((await searchParams).job);
+  const overview = await getOverview(db);
+  const rows = [...overview.jobs, ...(overview.importer ? [overview.importer] : [])];
+  const drafts = picked === undefined ? [] : await listWaiting(db, picked);
+
+  return (
+    <main className={`${styles.page} ${admin.wide}`}>
+      <div className={admin.topbar}>
+        <h1 className={styles.title}>Review queue</h1>
+        <form action={logout}>
+          <button type="submit" className={`${styles.button} ${admin.secondary}`}>
+            Log out
+          </button>
+        </form>
+      </div>
+
+      <div className={admin.tableWrap}>
+        <table className={admin.table}>
+          <caption className={styles.srOnly}>Jobs and importer drafts waiting for review</caption>
+          <thead>
+            <tr>
+              <th scope="col">Job</th>
+              <th scope="col">Status</th>
+              <th scope="col">Drafts</th>
+              <th scope="col">Waiting</th>
+              <th scope="col">Sampled reviewed</th>
+              <th scope="col">Error rate</th>
+              <th scope="col">Review</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.jobId ?? 'importer'}>
+                <th scope="row">{rowName(row)}</th>
+                <td>{row.status ?? ''}</td>
+                <td>{row.total}</td>
+                <td>{row.waiting}</td>
+                <td>{row.jobId === null ? 'n/a' : `${row.sampledReviewed} of ${row.sampledTotal}`}</td>
+                <td>{row.jobId === null ? 'n/a' : errorRate(row)}</td>
+                <td>
+                  {row.waiting > 0 ? (
+                    <Link href={`/admin/review?job=${row.jobId ?? 'none'}`} aria-label={`Review drafts of ${rowName(row)}`}>
+                      Review {row.waiting}
+                    </Link>
+                  ) : (
+                    <span className={styles.muted}>Nothing waiting</span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {rows.length === 0 && <p className={styles.muted}>No jobs or drafts yet.</p>}
+      {overview.unparsedFilings > 0 && (
+        <p className={styles.muted}>
+          {overview.unparsedFilings} unparsed {overview.unparsedFilings === 1 ? 'filing is' : 'filings are'} waiting for the scan
+          reader. They can&apos;t be reviewed here.
+        </p>
+      )}
+
+      {picked !== undefined && (
+        <section aria-labelledby="drafts">
+          <h2 id="drafts">Drafts to review</h2>
+          {drafts.length === 0 ? (
+            <p className={styles.muted}>Nothing is waiting here.</p>
+          ) : (
+            <ul>
+              {drafts.map((d) => (
+                <li key={d.id}>
+                  <Link href={`/admin/review/${d.id}`}>
+                    Draft {d.id}: {d.personName ?? 'no person'}, {d.assetName ?? 'no asset'}, {d.type ?? 'no type'}
+                    {d.direction ? ` ${d.direction}` : ''}
+                  </Link>
+                  <span className={styles.muted}>
+                    {' '}
+                    · {d.sampled ? 'sampled' : 'not sampled'}
+                    {d.confidence ? ` · ${d.confidence} confidence` : ''}
+                    {d.reason ? ` · ${d.reason.replaceAll('_', ' ')}` : ''}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+    </main>
+  );
+}
+
+function rowName(row: QueueRow): string {
+  return row.jobId === null ? row.feed : `${row.feed}${row.year === null ? '' : ` ${row.year}`} (job ${row.jobId})`;
+}
+
+/** Wrong sampled drafts out of reviewed sampled drafts; "n/a" before the first review. */
+function errorRate(row: QueueRow): string {
+  if (row.sampledReviewed === 0) return 'n/a';
+  return `${((row.sampledWrong / row.sampledReviewed) * 100).toFixed(1)}%`;
+}

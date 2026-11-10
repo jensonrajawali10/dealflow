@@ -1,0 +1,125 @@
+import { CALL_TYPES, CONFIDENCES, DIRECTIONS, NOT_SCORABLE_REASONS } from '../core/types';
+import type { draft, source } from '../db/schema';
+import type { ReviewPatch } from '../review/review';
+
+/** The text fields of the review form, as the browser sends them: one string each, blank for none. */
+export const FORM_FIELDS = [
+  'personId',
+  'assetId',
+  'type',
+  'direction',
+  'madeAt',
+  'targetValue',
+  'deadline',
+  'claimText',
+  'resolutionTest',
+  'claimTopic',
+  'notScorableReason',
+  'confidence',
+  'outlet',
+  'url',
+  'archivedUrl',
+  'publishedAt',
+  'excerpt',
+] as const;
+export type FormField = (typeof FORM_FIELDS)[number];
+export type FormValues = Record<FormField, string>;
+
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A draft and its source as the form shows them. */
+export function valuesOf(row: typeof draft.$inferSelect, src: typeof source.$inferSelect | null): FormValues {
+  const text = (v: unknown) => (v === null || v === undefined ? '' : String(v));
+  return {
+    personId: text(row.personId),
+    assetId: text(row.assetId),
+    type: text(row.type),
+    direction: text(row.direction),
+    madeAt: row.madeAt?.toISOString() ?? '',
+    targetValue: text(row.targetValue),
+    deadline: text(row.deadline),
+    claimText: text(row.claimText),
+    resolutionTest: text(row.resolutionTest),
+    claimTopic: text(row.claimTopic),
+    notScorableReason: text(row.notScorableReason),
+    confidence: text(row.confidence),
+    outlet: text(src?.outlet),
+    url: text(src?.url),
+    archivedUrl: text(src?.archivedUrl),
+    publishedAt: src?.publishedAt?.toISOString() ?? '',
+    excerpt: text(src?.excerpt),
+  };
+}
+
+export function readValues(form: FormData): FormValues {
+  return Object.fromEntries(FORM_FIELDS.map((k) => [k, String(form.get(k) ?? '')])) as FormValues;
+}
+
+type Parsed = { ok: true; patch: ReviewPatch } | { ok: false; error: string };
+
+/** A field that can't be read; its message goes back to the reviewer. */
+class FieldError extends Error {}
+
+const blank = (s: string) => s.trim() === '';
+const text = (s: string) => (blank(s) ? null : s.trim());
+const id = (s: string, label: string): number | null => {
+  if (blank(s)) return null;
+  if (!/^\d{1,9}$/.test(s.trim())) throw new FieldError(`${label} must be a whole number.`);
+  return Number(s);
+};
+const instant = (s: string, label: string): Date | null => {
+  if (blank(s)) return null;
+  const t = s.trim();
+  if (!ISO_INSTANT.test(t) || Number.isNaN(Date.parse(t))) throw new FieldError(`${label} must look like 2025-01-10T16:00:00Z.`);
+  return new Date(t);
+};
+const oneOf = <T extends string>(s: string, options: readonly T[], label: string): T | null => {
+  if (blank(s)) return null;
+  if (!(options as readonly string[]).includes(s)) throw new FieldError(`${label} is not one of the choices.`);
+  return s as T;
+};
+const number = (s: string, label: string): number | null => {
+  if (blank(s)) return null;
+  if (!Number.isFinite(Number(s))) throw new FieldError(`${label} must be a number.`);
+  return Number(s);
+};
+const day = (s: string, label: string): string | null => {
+  if (blank(s)) return null;
+  const t = s.trim();
+  if (!DAY.test(t) || Number.isNaN(Date.parse(t))) throw new FieldError(`${label} must look like 2026-01-31.`);
+  return t;
+};
+
+/** The patch a "Save fix and publish" form asks for: every field as typed (blank clears it); reviewDraft drops what didn't change. */
+export function parsePatch(v: FormValues): Parsed {
+  try {
+    return {
+      ok: true,
+      patch: {
+        personId: id(v.personId, 'Person ID'),
+        assetId: id(v.assetId, 'Asset ID'),
+        type: oneOf(v.type, CALL_TYPES, 'Type'),
+        direction: oneOf(v.direction, DIRECTIONS, 'Direction'),
+        madeAt: instant(v.madeAt, 'Made at'),
+        targetValue: number(v.targetValue, 'Target value'),
+        deadline: day(v.deadline, 'Deadline'),
+        claimText: text(v.claimText),
+        resolutionTest: text(v.resolutionTest),
+        claimTopic: text(v.claimTopic),
+        notScorableReason: oneOf(v.notScorableReason, NOT_SCORABLE_REASONS, 'Not-scorable reason'),
+        confidence: oneOf(v.confidence, CONFIDENCES, 'Confidence'),
+        source: {
+          outlet: text(v.outlet),
+          url: v.url.trim(),
+          archivedUrl: text(v.archivedUrl),
+          publishedAt: instant(v.publishedAt, 'Published at'),
+          excerpt: text(v.excerpt),
+        },
+      },
+    };
+  } catch (err) {
+    if (err instanceof FieldError) return { ok: false, error: err.message };
+    throw err;
+  }
+}

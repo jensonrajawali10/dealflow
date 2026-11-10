@@ -1,0 +1,60 @@
+'use server';
+
+import { redirect } from 'next/navigation';
+import { getDraftDetail, nextWaitingId } from '@/admin/queries';
+import { parsePatch, readValues, type FormValues } from '@/admin/review-form';
+import { logOut, requireAdmin } from '@/admin/session';
+import { UnknownPersonError, DraftNotPublishableError, IncompleteDraftError } from '@/review/publish';
+import { DraftNotReviewableError, InvalidReviewError, reviewDraft } from '@/review/review';
+import { siteDb } from '@/site/db';
+
+export type DecisionState = { error: string; values: FormValues; note: string } | null;
+
+const DECISIONS = ['approve', 'fix', 'reject'] as const;
+const NOTE_MAX = 2000;
+
+/** Errors that say what is wrong with the draft in words a reviewer can act on; anything else is a real failure and is thrown. */
+const KNOWN = [UnknownPersonError, DraftNotPublishableError, IncompleteDraftError, DraftNotReviewableError, InvalidReviewError];
+
+/**
+ * The review form's server action (the draft id is bound by the page). Checks the admin session itself, since an
+ * action can be called without the page. A refused decision comes back as a message with what was typed; a made
+ * one goes to the job's next draft, or back to the queue when none is left.
+ */
+export async function decideDraft(draftId: number, _previous: DecisionState, form: FormData): Promise<DecisionState> {
+  await requireAdmin();
+  const values = readValues(form);
+  const note = String(form.get('note') ?? '').slice(0, NOTE_MAX);
+  const back = (error: string): DecisionState => ({ error, values, note });
+
+  const decision = DECISIONS.find((d) => d === form.get('decision'));
+  if (!decision) return back('Choose Approve, Save fix and publish, or Reject.');
+  let patch;
+  if (decision === 'fix') {
+    const parsed = parsePatch(values);
+    if (!parsed.ok) return back(parsed.error);
+    patch = parsed.patch;
+  }
+
+  const db = siteDb();
+  const jobId = await jobOf(draftId);
+  try {
+    await reviewDraft(db, draftId, decision, patch, note);
+  } catch (err) {
+    if (KNOWN.some((known) => err instanceof known)) return back((err as Error).message);
+    throw err;
+  }
+  const next = await nextWaitingId(db, jobId);
+  redirect(next === null ? '/admin/review' : `/admin/review/${next}`);
+}
+
+/** Ends the admin session and goes to the login page. */
+export async function logout(): Promise<void> {
+  await requireAdmin();
+  await logOut();
+  redirect('/admin/login');
+}
+
+async function jobOf(draftId: number): Promise<number | null> {
+  return (await getDraftDetail(siteDb(), draftId))?.draft.jobId ?? null;
+}

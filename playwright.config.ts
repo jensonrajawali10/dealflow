@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { E2E_ADMIN_PASSWORD, E2E_SESSION_SECRET } from './e2e/admin-env';
 
 const PORT = 3100;
 
@@ -17,7 +18,12 @@ export default defineConfig({
   webServer: {
     command: `npx tsx scripts/seed-demo.ts --fresh && npx next dev --port ${PORT}`,
     url: `http://localhost:${PORT}`,
-    env: { DATABASE_URL: 'pglite:.pglite-e2e' },
+    // Made-up values for the admin pages: they exist only here, for this test server.
+    env: {
+      DATABASE_URL: 'pglite:.pglite-e2e',
+      ADMIN_PASSWORD: E2E_ADMIN_PASSWORD,
+      SESSION_SECRET: E2E_SESSION_SECRET,
+    },
     reuseExistingServer: false,
     timeout: 180_000,
   },

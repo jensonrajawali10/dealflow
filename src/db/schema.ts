@@ -224,6 +224,9 @@ export const draft = pgTable('draft', {
   notScorableReason: text('not_scorable_reason').$type<NotScorableReason>(),
   claimTopic: text('claim_topic'),
   callId: integer('call_id').references(() => call.id), // the call it was published as, or merged into
+  sampled: boolean('sampled').notNull().default(false), // picked for the review spot-check
+  wrong: boolean('wrong'), // set when reviewed: rejected, or a scored field was fixed; null = not judged
+  fetchedTextSnippet: text('fetched_text_snippet'), // the part of the fetched source text around the quote
 });
 
 export const reviewLog = pgTable('review_log', {

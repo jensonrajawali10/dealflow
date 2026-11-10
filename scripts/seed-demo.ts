@@ -6,6 +6,9 @@
  *   DATABASE_URL=pglite:.pglite-demo npx tsx scripts/seed-demo.ts --fresh
  *   DATABASE_URL=pglite:.pglite-demo npx next dev        then open http://localhost:3000/people/dana-demo
  *
+ * It also loads a review queue for the admin pages: one demo job with sampled drafts of Quinn Demo (a made-up member
+ * of Congress, so the review publishes without being on config/people.yaml), importer drafts and an unparsed filing.
+ *
  * Calls and their sources go in through insertCall and updateCall, like real ones. The scorer's tables (call status,
  * outcome, portfolio_daily, person_stats) are written directly, computed from the made-up prices below, so the demo
  * needs no scoring run.
@@ -15,9 +18,10 @@ import { freshFolder } from './demo-guard';
 import { addDays, addMonths, format, parseISO } from 'date-fns';
 import { count, eq } from 'drizzle-orm';
 import { insertCall, updateCall, type NewSource } from '../src/core/calls';
+import { insertDraft } from '../src/core/drafts';
 import type { Direction, NotScorableReason } from '../src/core/types';
 import { getDb, migrate, type Db } from '../src/db/client';
-import { asset, assetTicker, call, outcome, person, personStats, portfolioDaily, prices, source } from '../src/db/schema';
+import { asset, assetTicker, call, draft, job, outcome, person, personStats, portfolioDaily, prices, source } from '../src/db/schema';
 import { Calendar } from '../src/prices/calendar';
 import type { PriceLookup } from '../src/prices/store';
 import { buildPortfolio, type PortfolioResult } from '../src/scoring/portfolio';
@@ -378,6 +382,8 @@ async function seed(db: Db) {
     await db.insert(personStats).values(stats(personIds[key], key, mine, outcomes, portfolio));
   }
 
+  await seedReviewQueue(db, assetIds.motors);
+
   console.log(
     `Demo data loaded (made up, for dev and tests only): ${CALLS.length} calls by ${Object.keys(PEOPLE).length} demo ` +
       `people. Open /people/${PEOPLE.dana.slug}, /people/${PEOPLE.morgan.slug} or /leaderboards/overall.`,
@@ -507,3 +513,36 @@ main().catch((err) => {
   console.error(err instanceof Error ? err.message : err);
   process.exit(1);
 });
+
+/** The demo review queue: a job with sampled drafts to approve, fix and reject, plus drafts that belong to no job. */
+async function seedReviewQueue(db: Db, motorsId: number) {
+  const [quinn] = await db
+    .insert(person)
+    .values({ slug: 'quinn-demo', name: 'Quinn Demo', group: 'congress', role: 'Demo member of Congress' })
+    .returning();
+  const [demoJob] = await db.insert(job).values({ feed: 'tv', year: 2026, status: 'review', costSoFar: 1.5, costCap: 20 }).returning();
+  const when = (day: string) => new Date(`${day}T17:00:00Z`);
+  const quote = (name: string, day: string) => ({
+    sourceUrl: `https://example.com/demo/review/${name}`,
+    source: {
+      archivedUrl: `https://web.archive.org/web/${day.replaceAll('-', '')}170000/https://example.com/demo/review/${name}`,
+      outlet: 'Demo Network',
+      publishedAt: when(day),
+      excerpt: `Demo quote: review ${name}.`,
+    },
+  });
+  const base = { feed: 'congress', kind: 'call', confidence: 'low', personId: quinn.id, assetId: motorsId, type: 'stance', jobId: demoJob.id } as const;
+  const ids: number[] = [];
+  for (const [name, day, direction] of [
+    ['approve-me', '2026-10-05', 'bullish'],
+    ['reject-me', '2026-10-06', 'bearish'],
+    ['fix-me', '2026-10-07', 'bullish'],
+    ['leave-me', '2026-10-08', 'bullish'],
+  ] as const) {
+    ids.push(await insertDraft(db, { ...base, ...quote(name, day), direction, madeAt: when(day) }));
+  }
+  await db.update(draft).set({ status: 'sampled', sampled: true, fetchedTextSnippet: 'Demo fetched text: the host says Demo Motors is the one to own.' }).where(eq(draft.jobId, demoJob.id));
+  // Drafts the Congress importer set aside belong to no job; filings only the scan reader can read are not reviewable.
+  await insertDraft(db, { ...base, ...quote('importer-draft', '2026-10-09'), jobId: undefined, direction: 'bullish', madeAt: when('2026-10-09'), reason: 'unresolved_asset' });
+  await insertDraft(db, { feed: 'congress', kind: 'unparsed_filing', confidence: 'low', reason: 'scanned_filing', sourceUrl: 'https://example.com/demo/review/scan' });
+}

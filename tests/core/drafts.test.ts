@@ -80,6 +80,9 @@ it('stores a trade draft with its source and what the row said, and no call', as
       notScorableReason: null,
       claimTopic: null,
       callId: null,
+      sampled: false,
+      wrong: null,
+      fetchedTextSnippet: null,
     },
   ]);
   expect(await db.select().from(call)).toEqual([]); // a draft is never published by being stored
