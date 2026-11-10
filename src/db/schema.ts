@@ -22,6 +22,7 @@ import type {
   DraftStatus,
   FlagStatus,
   Group,
+  JobStatus,
   NotScorableReason,
   TradeOwner,
   TradeRole,
@@ -187,11 +188,23 @@ export const outcome = pgTable('outcome', {
   benchmark3m: doublePrecision('benchmark_3m'),
 });
 
+/** What a returned job keeps of each wrong spot-checked draft: the reviewer's decision, and the draft as collected. */
+export type JobMistake = {
+  draftId: number;
+  decision: string | null;
+  changedFields: unknown;
+  note: string | null;
+  quote: string | null;
+  collected: Record<string, unknown>;
+};
+
 export const job = pgTable('job', {
   id: serial('id').primaryKey(),
   feed: text('feed').notNull(),
   year: integer('year'),
-  status: text('status').notNull().default('pending'),
+  status: text('status').$type<JobStatus>().notNull().default('queued'),
+  cursor: jsonb('cursor'), // where a stopped collector resumes
+  mistakes: jsonb('mistakes').$type<JobMistake[]>(), // the wrong spot-checked drafts of a returned job
   costSoFar: doublePrecision('cost_so_far').notNull().default(0),
   costCap: doublePrecision('cost_cap'),
   errorRate: doublePrecision('error_rate'),

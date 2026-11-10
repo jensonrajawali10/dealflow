@@ -11,6 +11,8 @@ export type QueueRow = {
   feed: string;
   year: number | null;
   status: string | null;
+  /** How many mistakes a sent-back job kept; 0 for any other. */
+  mistakes: number;
   total: number;
   waiting: number;
   sampledTotal: number;
@@ -57,11 +59,18 @@ export async function getOverview(db: Db): Promise<Overview> {
       feed: j.feed,
       year: j.year,
       status: j.status,
+      mistakes: j.mistakes?.length ?? 0,
       ...(byJob.get(j.id) ?? empty),
     })),
-    importer: importer && importer.total > 0 ? { ...importer, jobId: null, feed: 'Importer drafts', year: null, status: null } : null,
+    importer: importer && importer.total > 0 ? { ...importer, jobId: null, feed: 'Importer drafts', year: null, status: null, mistakes: 0 } : null,
     unparsedFilings: filings.n,
   };
+}
+
+/** The status of a job, or null when there is no such job. */
+export async function jobStatus(db: Db, jobId: number): Promise<string | null> {
+  const [row] = await db.select({ status: job.status }).from(job).where(eq(job.id, jobId));
+  return row?.status ?? null;
 }
 
 export type WaitingDraft = {

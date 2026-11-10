@@ -52,7 +52,7 @@ export default async function ReviewQueue({ searchParams }: PageProps<'/admin/re
             {rows.map((row) => (
               <tr key={row.jobId ?? 'importer'}>
                 <th scope="row">{rowName(row)}</th>
-                <td>{row.status ?? ''}</td>
+                <td>{statusWords(row)}</td>
                 <td>{row.total}</td>
                 <td>{row.waiting}</td>
                 <td>{row.jobId === null ? 'n/a' : `${row.sampledReviewed} of ${row.sampledTotal}`}</td>
@@ -116,4 +116,24 @@ function rowName(row: QueueRow): string {
 function errorRate(row: QueueRow): string {
   if (row.sampledReviewed === 0) return 'n/a';
   return `${((row.sampledWrong / row.sampledReviewed) * 100).toFixed(1)}%`;
+}
+
+/** A job's status in plain words; a sent-back job also says how many mistakes it was sent back with. */
+function statusWords(row: QueueRow): string {
+  switch (row.status) {
+    case null:
+      return '';
+    case 'awaiting_review':
+      return 'Waiting for review';
+    case 'published':
+      return 'Published';
+    case 'returned':
+      return `Sent back (${row.mistakes} ${row.mistakes === 1 ? 'mistake' : 'mistakes'})`;
+    case 'blocked_total_cap':
+      return 'Blocked by the total cost cap';
+    case 'capped':
+      return 'Stopped at its cost cap';
+    default:
+      return row.status.charAt(0).toUpperCase() + row.status.slice(1);
+  }
 }

@@ -2,7 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { E2E_ADMIN_PASSWORD } from './admin-env';
 
 // Runs against the demo review queue from scripts/seed-demo.ts: one job (tv 2026) with four sampled drafts of Quinn Demo
-// (approve-me, reject-me, fix-me, leave-me, in that order), one importer draft and one unparsed filing. The tests change
+// (approve-me, reject-me, fix-me, leave-me, in that order), a clean job (strategist 2025) with one sampled and two unsampled
+// drafts of Robin Demo, one importer draft and one unparsed filing. The tests change
 // that queue as they go, so they run in order.
 test.describe.configure({ mode: 'serial' });
 
@@ -64,6 +65,7 @@ test('the queue shows each job with its progress and error rate, importer drafts
   const job = row(page, /^tv 2026/);
   await expect(job).toContainText('0 of 4');
   await expect(job).toContainText('n/a'); // no review yet, so no error rate
+  await expect(job).toContainText('Waiting for review');
   await expect(row(page, 'Importer drafts')).toBeVisible();
   await expect(page.getByText('1 unparsed filing is waiting for the scan reader.')).toBeVisible();
   await expect(page.getByRole('main').getByRole('link', { name: /^Draft \d+:/ })).toHaveCount(0);
@@ -162,6 +164,30 @@ test('a server action called without a session does nothing', async ({ page }) =
   await openJobDrafts(page);
   await expect(page.getByRole('main').getByRole('link', { name: /^Draft \d+:/ })).toHaveCount(1); // leave-me is still waiting
   await expect(row(page, /^tv 2026/)).toContainText('3 of 4');
+});
+
+test('judging the last sampled draft of a clean job publishes its unsampled drafts and the job shows as published', async ({ page }) => {
+  await logIn(page);
+  const clean = row(page, /^strategist 2025/);
+  await expect(clean).toContainText('Waiting for review');
+  await expect(clean).toContainText('0 of 1');
+  await page.goto('/people/robin-demo');
+  await expect(page.getByRole('main').getByRole('article')).toHaveCount(0);
+
+  await page.goto('/admin/review');
+  await page.getByRole('link', { name: /^Review drafts of strategist 2025/ }).click();
+  await page.getByRole('main').getByRole('link', { name: /^Draft \d+:/ }).first().click(); // the sampled one comes first
+  await expect(page.locator('blockquote')).toHaveText('Demo quote: review clean-sampled.');
+  await page.getByRole('button', { name: 'Approve' }).click();
+
+  // Nothing is left to review in the job, so the queue opens, and the job is closed.
+  await expect(page).toHaveURL(/\/admin\/review$/);
+  await expect(clean).toContainText('Published');
+  await expect(clean).toContainText('1 of 1');
+  await expect(clean).toContainText('0.0%');
+  await expect(clean).toContainText('Nothing waiting');
+  await page.goto('/people/robin-demo');
+  await expect(page.getByRole('main').getByRole('article')).toHaveCount(3); // the approved draft and the two that were not sampled
 });
 
 test('logging out ends the session', async ({ page }) => {

@@ -64,6 +64,13 @@
       "when": 1794301806877,
       "tag": "0008_draft_review_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1794304284690,
+      "tag": "0009_job_review_columns",
+      "breakpoints": true
     }
   ]
 }

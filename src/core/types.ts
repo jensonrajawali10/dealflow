@@ -24,6 +24,8 @@ export const CONFIDENCES = ['high', 'medium', 'low'] as const;
 export const FLAG_STATUSES = ['open', 'upheld', 'dismissed'] as const;
 /** A draft is a call waiting for review, or a filing that could not be read (it holds no call fields yet). */
 export const DRAFT_KINDS = ['call', 'unparsed_filing'] as const;
+/** Where a collection job stands: collecting (queued, running), stopped by a cap, waiting for its spot-check, or decided. */
+export const JOB_STATUSES = ['queued', 'running', 'capped', 'blocked_total_cap', 'awaiting_review', 'published', 'returned'] as const;
 export const DRAFT_STATUSES = [
   'pending',
   'sampled',
@@ -47,5 +49,6 @@ export type TradeOwner = (typeof TRADE_OWNERS)[number];
 export type Confidence = (typeof CONFIDENCES)[number];
 export type FlagStatus = (typeof FLAG_STATUSES)[number];
 export type DraftKind = (typeof DRAFT_KINDS)[number];
+export type JobStatus = (typeof JOB_STATUSES)[number];
 export type DraftStatus = (typeof DRAFT_STATUSES)[number];
 export type Verdict = (typeof VERDICTS)[number];

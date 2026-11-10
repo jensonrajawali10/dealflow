@@ -1,12 +1,13 @@
 'use server';
 
 import { redirect } from 'next/navigation';
-import { getDraftDetail, nextWaitingId } from '@/admin/queries';
+import { getDraftDetail, jobStatus, nextWaitingId } from '@/admin/queries';
 import { parsePatch, readValues, type FormValues } from '@/admin/review-form';
 import { logOut, requireAdmin } from '@/admin/session';
 import { CallValidationError } from '@/core/calls';
 import { UnknownPersonError, DraftNotPublishableError, IncompleteDraftError } from '@/review/publish';
 import { DraftNotReviewableError, InvalidReviewError, reviewDraft } from '@/review/review';
+import { finalizeJob } from '@/review/sampling';
 import { siteDb } from '@/site/db';
 
 export type DecisionState = { error: string; values: FormValues; note: string } | null;
@@ -20,7 +21,8 @@ const KNOWN = [UnknownPersonError, DraftNotPublishableError, IncompleteDraftErro
 /**
  * The review form's server action (the draft id is bound by the page). Checks the admin session itself, since an
  * action can be called without the page. A refused decision comes back as a message with what was typed; a made
- * one goes to the job's next draft, or back to the queue when none is left.
+ * one goes to the job's next draft, or back to the queue when none is left. Judging the last sampled draft of a job
+ * that is waiting for review also finalizes the job.
  */
 export async function decideDraft(draftId: number, _previous: DecisionState, form: FormData): Promise<DecisionState> {
   await requireAdmin();
@@ -41,6 +43,8 @@ export async function decideDraft(draftId: number, _previous: DecisionState, for
   const jobId = await jobOf(draftId);
   try {
     await reviewDraft(db, draftId, decision, patch, note);
+    // The last sampled draft of a job in review closes the job: a clean sample publishes the rest, a bad one sends it back.
+    if (jobId !== null && (await jobStatus(db, jobId)) === 'awaiting_review') await finalizeJob(db, jobId);
   } catch (err) {
     if (KNOWN.some((known) => err instanceof known)) return back((err as Error).message);
     throw err;

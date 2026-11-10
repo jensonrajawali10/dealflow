@@ -6,8 +6,10 @@
  *   DATABASE_URL=pglite:.pglite-demo npx tsx scripts/seed-demo.ts --fresh
  *   DATABASE_URL=pglite:.pglite-demo npx next dev        then open http://localhost:3000/people/dana-demo
  *
- * It also loads a review queue for the admin pages: one demo job with sampled drafts of Quinn Demo (a made-up member
- * of Congress, so the review publishes without being on config/people.yaml), importer drafts and an unparsed filing.
+ * It also loads a review queue for the admin pages: one demo job, waiting for review, with sampled drafts of Quinn Demo
+ * (a made-up member of Congress, so the review publishes without being on config/people.yaml); a second, clean job with
+ * one sampled draft and two unsampled ones of Robin Demo, which publish when the sample is judged; importer drafts and
+ * an unparsed filing.
  *
  * Calls and their sources go in through insertCall and updateCall, like real ones. The scorer's tables (call status,
  * outcome, portfolio_daily, person_stats) are written directly, computed from the made-up prices below, so the demo
@@ -520,7 +522,7 @@ async function seedReviewQueue(db: Db, motorsId: number) {
     .insert(person)
     .values({ slug: 'quinn-demo', name: 'Quinn Demo', group: 'congress', role: 'Demo member of Congress' })
     .returning();
-  const [demoJob] = await db.insert(job).values({ feed: 'tv', year: 2026, status: 'review', costSoFar: 1.5, costCap: 20 }).returning();
+  const [demoJob] = await db.insert(job).values({ feed: 'tv', year: 2026, status: 'awaiting_review', costSoFar: 1.5, costCap: 20 }).returning();
   const when = (day: string) => new Date(`${day}T17:00:00Z`);
   const quote = (name: string, day: string) => ({
     sourceUrl: `https://example.com/demo/review/${name}`,
@@ -542,6 +544,22 @@ async function seedReviewQueue(db: Db, motorsId: number) {
     ids.push(await insertDraft(db, { ...base, ...quote(name, day), direction, madeAt: when(day) }));
   }
   await db.update(draft).set({ status: 'sampled', sampled: true, fetchedTextSnippet: 'Demo fetched text: the host says Demo Motors is the one to own.' }).where(eq(draft.jobId, demoJob.id));
+  // A second job whose single sampled draft, once judged right, publishes the two drafts that were not sampled.
+  const [robin] = await db
+    .insert(person)
+    .values({ slug: 'robin-demo', name: 'Robin Demo', group: 'congress', role: 'Demo member of Congress' })
+    .returning();
+  const [cleanJob] = await db.insert(job).values({ feed: 'strategist', year: 2025, status: 'awaiting_review', costSoFar: 0.8, costCap: 20 }).returning();
+  const clean = { ...base, personId: robin.id, jobId: cleanJob.id, feed: 'strategist' } as const;
+  const cleanIds: number[] = [];
+  for (const [name, day, confidence] of [
+    ['clean-sampled', '2026-09-01', 'low'],
+    ['clean-rest-one', '2026-09-08', 'high'],
+    ['clean-rest-two', '2026-09-15', 'medium'],
+  ] as const) {
+    cleanIds.push(await insertDraft(db, { ...clean, ...quote(name, day), confidence, direction: 'bullish', madeAt: when(day) }));
+  }
+  await db.update(draft).set({ status: 'sampled', sampled: true }).where(eq(draft.id, cleanIds[0]));
   // Drafts the Congress importer set aside belong to no job; filings only the scan reader can read are not reviewable.
   await insertDraft(db, { ...base, ...quote('importer-draft', '2026-10-09'), jobId: undefined, direction: 'bullish', madeAt: when('2026-10-09'), reason: 'unresolved_asset' });
   await insertDraft(db, { feed: 'congress', kind: 'unparsed_filing', confidence: 'low', reason: 'scanned_filing', sourceUrl: 'https://example.com/demo/review/scan' });
