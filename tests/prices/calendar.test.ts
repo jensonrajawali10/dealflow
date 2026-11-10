@@ -70,10 +70,24 @@ test('loadCalendar uses the dates SPY has a price', async () => {
     { assetId: spy.id, date: '2025-01-13', close: 1, adjClose: 1 },
     { assetId: other.id, date: '2025-01-11', close: 1, adjClose: 1 },
   ]);
-  const loaded = await loadCalendar(db);
+  const loaded = await loadCalendar(db, '2025-01-31');
   expect(loaded.between('2025-01-01', '2025-01-31')).toEqual(['2025-01-10', '2025-01-13']);
 });
 
+test('loadCalendar works as of the given day: the SPY ticker valid then, and no later dates', async () => {
+  const db = await createTestDb();
+  const [spy] = await db.insert(asset).values({ ticker: 'SPY', name: 'SPDR S&P 500', type: 'etf' }).returning();
+  // Valid only in January 2025, so a lookup on the machine's real date would find no SPY.
+  await db.insert(assetTicker).values({ assetId: spy.id, ticker: 'SPY', validFrom: '2025-01-01', validTo: '2025-01-31' });
+  await db.insert(prices).values(
+    ['2025-01-10', '2025-01-13', '2025-01-14', '2025-01-15'].map((date) => ({ assetId: spy.id, date, close: 1, adjClose: 1 })),
+  );
+  const loaded = await loadCalendar(db, '2025-01-14');
+  expect(loaded.between('2025-01-01', '2025-01-31')).toEqual(['2025-01-10', '2025-01-13', '2025-01-14']);
+  expect(loaded.lastDay()).toBe('2025-01-14');
+  await expect(loadCalendar(db, '2025-02-03')).rejects.toThrow(/SPY/); // the ticker row has ended by then
+});
+
 test('loadCalendar throws when SPY is missing', async () => {
-  await expect(loadCalendar(await createTestDb())).rejects.toThrow(/SPY/);
+  await expect(loadCalendar(await createTestDb(), '2025-01-31')).rejects.toThrow(/SPY/);
 });

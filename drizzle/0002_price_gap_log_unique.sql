@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "price_gap_log_asset_date_uq" ON "price_gap_log" USING btree ("asset_id","date");

@@ -6,7 +6,8 @@ export type PriceField = 'close' | 'adj_close';
 
 /**
  * Nearest earlier price on or before `date`; null if none. `flush()` writes the price_gap_log rows
- * collected so far (one per asset and requested date) and must be awaited before the db is closed.
+ * collected so far (one per asset and requested date; a gap already logged, by this or an earlier run,
+ * is kept as it is) and must be awaited before the db is closed.
  */
 export type PriceLookup = {
   (assetId: number, date: string, field: PriceField): { date: string; value: number } | null;
@@ -14,6 +15,9 @@ export type PriceLookup = {
 };
 
 type Row = { date: string; close: number; adjClose: number };
+
+/** Gap rows per insert: 3 bind parameters each, well under the Postgres limit of 65,535. */
+const GAP_CHUNK = 5000;
 
 /** Loads all prices for the assets into memory once. The returned lookup is synchronous. */
 export async function loadPriceLookup(db: Db, assetIds: number[]): Promise<PriceLookup> {
@@ -54,9 +58,15 @@ export async function loadPriceLookup(db: Db, assetIds: number[]): Promise<Price
   }) as PriceLookup;
 
   lookup.flush = async () => {
-    const batch = [...pending.values()];
-    pending.clear();
-    if (batch.length > 0) await db.insert(priceGapLog).values(batch);
+    const batch = [...pending];
+    for (let i = 0; i < batch.length; i += GAP_CHUNK) {
+      const chunk = batch.slice(i, i + GAP_CHUNK);
+      await db
+        .insert(priceGapLog)
+        .values(chunk.map(([, row]) => row))
+        .onConflictDoNothing({ target: [priceGapLog.assetId, priceGapLog.date] });
+      for (const [key] of chunk) pending.delete(key); // only once written: a failed insert keeps its rows pending
+    }
   };
   return lookup;
 }

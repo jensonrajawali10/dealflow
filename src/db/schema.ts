@@ -72,14 +72,19 @@ export const prices = pgTable(
   (t) => [uniqueIndex('prices_asset_date_uq').on(t.assetId, t.date)],
 );
 
-export const priceGapLog = pgTable('price_gap_log', {
-  id: serial('id').primaryKey(),
-  assetId: integer('asset_id')
-    .notNull()
-    .references(() => asset.id),
-  date: day('date').notNull(),
-  usedDate: day('used_date').notNull(),
-});
+export const priceGapLog = pgTable(
+  'price_gap_log',
+  {
+    id: serial('id').primaryKey(),
+    assetId: integer('asset_id')
+      .notNull()
+      .references(() => asset.id),
+    date: day('date').notNull(),
+    usedDate: day('used_date').notNull(),
+  },
+  // One row per gap, however many nightly runs find it.
+  (t) => [uniqueIndex('price_gap_log_asset_date_uq').on(t.assetId, t.date)],
+);
 
 export const source = pgTable('source', {
   id: serial('id').primaryKey(),

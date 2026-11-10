@@ -1,5 +1,5 @@
 import { TZDate } from '@date-fns/tz';
-import { eq } from 'drizzle-orm';
+import { and, eq, lte } from 'drizzle-orm';
 import { resolveAsset } from '../core/assets';
 import type { Db } from '../db/client';
 import { prices } from '../db/schema';
@@ -79,12 +79,15 @@ export class Calendar {
 }
 
 /**
- * Trading days = the dates SPY has a price. SPY is the asset whose asset_ticker row for "SPY"
- * is valid today (New York date).
+ * The trading days as of `today` (a New York date): the dates up to `today` on which SPY has a price.
+ * SPY is the asset whose asset_ticker row for "SPY" is valid on `today`.
  */
-export async function loadCalendar(db: Db): Promise<Calendar> {
-  const spy = await resolveAsset(db, { ticker: 'SPY', on: nyDate(new Date()) });
-  if (!spy) throw new Error('SPY asset not found: load prices before building the calendar');
-  const rows = await db.select({ date: prices.date }).from(prices).where(eq(prices.assetId, spy.id));
+export async function loadCalendar(db: Db, today: string): Promise<Calendar> {
+  const spy = await resolveAsset(db, { ticker: 'SPY', on: today });
+  if (!spy) throw new Error(`SPY asset not found on ${today}: load prices before building the calendar`);
+  const rows = await db
+    .select({ date: prices.date })
+    .from(prices)
+    .where(and(eq(prices.assetId, spy.id), lte(prices.date, today)));
   return Calendar.fromDates(rows.map((r) => r.date));
 }

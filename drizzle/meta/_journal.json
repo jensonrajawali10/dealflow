@@ -15,6 +15,13 @@
       "when": 1794240652700,
       "tag": "0001_asset_slug",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1794267219011,
+      "tag": "0002_price_gap_log_unique",
+      "breakpoints": true
     }
   ]
 }

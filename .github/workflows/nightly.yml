@@ -1,0 +1,30 @@
+name: Nightly scoring
+
+# After the US close on weekdays: load the day's prices, then score every call again.
+on:
+  schedule:
+    - cron: '30 23 * * 1-5' # 23:30 UTC, Monday to Friday
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run at a time: a manual run waits for the nightly one instead of writing the same tables alongside it.
+concurrency:
+  group: nightly-scoring
+  cancel-in-progress: false
+
+jobs:
+  score:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run job:load-prices && npm run job:score-all
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          EODHD_API_KEY: ${{ secrets.EODHD_API_KEY }}
