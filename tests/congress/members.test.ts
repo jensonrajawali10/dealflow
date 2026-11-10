@@ -86,13 +86,22 @@ test('skips entries without a bioguide id and ignores terms that are not rep or 
   expect(unusual?.role).toBe('Senator');
 });
 
+// Filings carry stale districts: Rich McCormick still files as GA06 in 2026 after redistricting moved him to GA07.
+test('matchMember falls back to the state when no one with that last name serves in the filed district (ruling R2-24)', async () => {
+  const { people } = await setup();
+  const q = { last: 'Nadler', state: 'NY', chamber: 'house' as const };
+  expect(idOf(people, { ...q, district: '17', on: '2013-06-03' })).toBe('N000002'); // 17 was Lowey's district; one Nadler in NY
+  expect(idOf(people, { ...q, district: '10', on: '2012-06-03' })).toBe('N000002'); // he sat for district 8 then
+  expect(idOf(people, { ...q, state: 'NJ', district: '10', on: '2013-06-03' })).toBeNull(); // the state still has to match
+  expect(idOf(people, { last: 'Nadler', district: '17', chamber: 'house', on: '2013-06-03' })).toBeNull(); // no state, no fallback
+  expect(idOf(people, { last: 'Lowey', state: 'NY', district: '17', chamber: 'house', on: '2013-06-03' })).toBe('L000480'); // an exact district still wins
+});
+
 test('matchMember finds the representative by last name, state and district serving on the date', async () => {
   const { people } = await setup();
   const q = { last: 'Nadler', state: 'NY', district: '10', chamber: 'house' as const };
   expect(idOf(people, { ...q, on: '2013-06-03' })).toBe('N000002');
-  expect(idOf(people, { ...q, district: '17', on: '2013-06-03' })).toBeNull(); // Lowey's district
   expect(idOf(people, { last: 'Lowey', state: 'NY', district: '17', chamber: 'house', on: '2013-06-03' })).toBe('L000480');
-  expect(idOf(people, { ...q, on: '2012-06-03' })).toBeNull(); // Nadler was in district 8 then
   expect(idOf(people, { ...q, chamber: 'senate', on: '2013-06-03' })).toBeNull();
 });
 

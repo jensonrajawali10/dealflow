@@ -24,4 +24,5 @@ CSPF|Cohen & Steers Preferred and Income Opportunities Active ETF|P|CSPF|Y|100|N
 ET|Energy Transfer LP Common Units|F|ET|N|100|N|ET
 MAIN|Main Street Capital Corporation Common Stock|N|MAIN|N|100|N|MAIN
 CAPL|CrossAmerica Partners LP Common Units representing limited partner interests|N|CAPL|N|100|N|CAPL
+BEP|Brookfield Renewable Partners L.P. Limited Partnership Units|N|BEP|N|100|N|BEP
 File Creation Time: 1109202621:31||||||

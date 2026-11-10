@@ -60,9 +60,9 @@ const NAME_DROPS: [reason: string, pattern: RegExp][] = [
   ['bond', /\bbonds?\b/i],
 ];
 /** A listing that names a share, a stock, an ADR/ADS, partnership common units or a closed-end fund (Nasdaq's tag for BDCs such as ARCC). Used for the Nasdaq file, where every name ends in " - <what it is>". */
-const SHARE_WORDS = /\b(stock|shares?|ADRs?|ADSs?|depositary|depository)\b|\b(common units|units representing|closed end fund)\b/i;
-/** Listed partnership and LLC equity (EPD, ET): "Common Units", "Units representing ... interests". Not SPAC units. */
-const PARTNERSHIP_UNITS = /\b(common units|units representing)\b/i;
+const SHARE_WORDS = /\b(stock|shares?|ADRs?|ADSs?|depositary|depository)\b|\b(common units|partnership units|units representing|closed end fund)\b/i;
+/** Listed partnership and LLC equity (EPD, ET): "Common Units", "Limited Partnership Units" (BEP), "Units representing ... interests". Not SPAC units. */
+const PARTNERSHIP_UNITS = /\b(common units|partnership units|units representing)\b/i;
 
 /**
  * Decides whether a listing is a stock or ETF we keep. First match wins; the reason is counted.

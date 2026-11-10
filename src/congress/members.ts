@@ -202,28 +202,33 @@ export type MemberQuery = {
 
 /**
  * The member serving on `q.on`, or null when none or more than one fits. Chamber, date and last name must
- * match, and state and district when given. The first name only breaks a tie between members with the
- * same last name.
+ * match, and the state when given. A House district is tried first; when nobody with that last name serves
+ * in it and a state is given, the district is dropped (ruling R2-24: filings carry stale districts after
+ * redistricting, e.g. GA06 for a member now in GA07). The first name only breaks a tie between members with
+ * the same last name.
  */
 export function matchMember(people: Person[], q: MemberQuery): Person | null {
   const last = lastNameKey(q.last);
   const district = q.chamber === 'house' && q.district !== undefined ? parseDistrict(q.district) : undefined;
   if (!last || district === null) return null;
   const state = q.state?.toUpperCase();
-  const serving = people.filter(
-    (p) =>
-      p.group === 'congress' &&
-      (p.terms ?? []).some(
-        (t) =>
-          t.chamber === q.chamber &&
-          t.start <= q.on &&
-          q.on <= t.end &&
-          (!state || t.state === state) &&
-          (district === undefined || t.district === district),
-      ) &&
-      !!p.names &&
-      lastNameKey(p.names.last) === last,
-  );
+  const servingIn = (inDistrict: number | undefined) =>
+    people.filter(
+      (p) =>
+        p.group === 'congress' &&
+        (p.terms ?? []).some(
+          (t) =>
+            t.chamber === q.chamber &&
+            t.start <= q.on &&
+            q.on <= t.end &&
+            (!state || t.state === state) &&
+            (inDistrict === undefined || t.district === inDistrict),
+        ) &&
+        !!p.names &&
+        lastNameKey(p.names.last) === last,
+    );
+  let serving = servingIn(district);
+  if (serving.length === 0 && district !== undefined && state) serving = servingIn(undefined);
   if (serving.length <= 1) return serving[0] ?? null;
 
   const first = words(q.first ?? '')[0];
