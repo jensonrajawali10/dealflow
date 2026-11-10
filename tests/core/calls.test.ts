@@ -340,6 +340,39 @@ it('updateCall writes one change_log row per changed field with the reason', asy
   expect(changedAt.every((r) => r.at instanceof Date)).toBe(true);
 });
 
+it('stores who held the asset, the disclosed range and a claim topic, and updateCall corrects and logs them', async () => {
+  const { db, p, aapl } = await setup();
+  const id = await insertCall(db, {
+    personId: p.id,
+    assetId: aapl.id,
+    type: 'trade',
+    direction: 'bullish',
+    tradeDate: '2025-01-09',
+    madeAt: new Date('2025-01-09T17:00:00Z'),
+    owner: 'spouse',
+    amountRange: '$1,001 - $15,000',
+    claimTopic: 'iphone-sales',
+    source: src(),
+  });
+  const saved = async () => (await db.select().from(call).where(eq(call.id, id)))[0];
+  expect(await saved()).toMatchObject({ owner: 'spouse', amountRange: '$1,001 - $15,000', claimTopic: 'iphone-sales' });
+  // left out, they are stored as null
+  const plain = await insertCall(db, stance(p.id, aapl.id, '2025-01-10'));
+  const [bare] = await db.select().from(call).where(eq(call.id, plain));
+  expect(bare).toMatchObject({ owner: null, amountRange: null, claimTopic: null });
+
+  await updateCall(db, id, { owner: 'joint', amountRange: '$15,001 - $50,000', claimTopic: 'iphone-sales' }, 'Amended filing 20025300');
+  expect(await saved()).toMatchObject({ owner: 'joint', amountRange: '$15,001 - $50,000', claimTopic: 'iphone-sales' });
+  const log = await db
+    .select({ field: changeLog.field, oldValue: changeLog.oldValue, newValue: changeLog.newValue, reason: changeLog.reason })
+    .from(changeLog)
+    .orderBy(asc(changeLog.id));
+  expect(log).toEqual([
+    { field: 'owner', oldValue: 'spouse', newValue: 'joint', reason: 'Amended filing 20025300' },
+    { field: 'amount_range', oldValue: '$1,001 - $15,000', newValue: '$15,001 - $50,000', reason: 'Amended filing 20025300' },
+  ]);
+});
+
 it('updateCall swaps in a new source and logs each changed source field', async () => {
   const { db, p, aapl } = await setup();
   const id = await insertCall(db, stance(p.id, aapl.id, '2025-01-10'));

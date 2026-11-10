@@ -43,6 +43,13 @@
       "when": 1794288281969,
       "tag": "0005_member_names",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1794289132031,
+      "tag": "0006_draft_columns",
+      "breakpoints": true
     }
   ]
 }

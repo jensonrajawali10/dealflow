@@ -18,9 +18,12 @@ import type {
   CallType,
   Confidence,
   Direction,
+  DraftKind,
+  DraftStatus,
   FlagStatus,
   Group,
   NotScorableReason,
+  TradeOwner,
   TradeRole,
   Verdict,
 } from '../core/types';
@@ -154,6 +157,9 @@ export const call = pgTable(
     tradeDate: day('trade_date'),
     tradeRole: text('trade_role').$type<TradeRole>(), // opens | closes | reaffirms
     reaffirmsCallId: integer('reaffirms_call_id'),
+    owner: text('owner').$type<TradeOwner>(), // trades: who held the asset
+    amountRange: text('amount_range'), // trades: the disclosed value range, as the filing writes it
+    claimTopic: text('claim_topic'), // claims: the topic their thread is keyed by
   },
   (t) => [index('call_person_idx').on(t.personId), index('call_thread_idx').on(t.threadId)],
 );
@@ -207,6 +213,14 @@ export const draft = pgTable('draft', {
   previousCallId: integer('previous_call_id'),
   confidence: text('confidence').$type<Confidence>(),
   agentNotes: text('agent_notes'),
+  kind: text('kind').$type<DraftKind>().notNull().default('call'),
+  reason: text('reason'), // why it needs review, e.g. unresolved_asset
+  feed: text('feed').$type<Group>(), // the group of people it was collected for
+  status: text('status').$type<DraftStatus>().notNull().default('pending'),
+  externalId: text('external_id').unique(), // e.g. house:<DocID>:<row>, so a rerun stores no second draft
+  owner: text('owner').$type<TradeOwner>(),
+  amountRange: text('amount_range'),
+  tradeDate: day('trade_date'),
 });
 
 export const reviewLog = pgTable('review_log', {

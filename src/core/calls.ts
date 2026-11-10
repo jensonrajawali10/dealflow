@@ -3,7 +3,7 @@ import type { AnyPgColumn, PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-c
 import type { Db } from '../db/client';
 import type * as schema from '../db/schema';
 import { call, changeLog, source, thread } from '../db/schema';
-import type { CallType, Direction, NotScorableReason } from './types';
+import type { CallType, Direction, NotScorableReason, TradeOwner } from './types';
 
 export type NewSource = { url: string; archivedUrl: string; outlet: string; publishedAt: Date; excerpt: string };
 
@@ -22,6 +22,9 @@ export type NewCall = {
   deadlineMoved?: boolean;
   notScorableReason?: NotScorableReason;
   externalId?: string;
+  owner?: TradeOwner;
+  amountRange?: string;
+  claimTopic?: string;
   source: NewSource;
 };
 
@@ -54,6 +57,9 @@ const CALL_COLUMNS = {
   deadlineMoved: call.deadlineMoved,
   notScorableReason: call.notScorableReason,
   externalId: call.externalId,
+  owner: call.owner,
+  amountRange: call.amountRange,
+  claimTopic: call.claimTopic,
 } satisfies Record<CallField, AnyPgColumn>;
 const CALL_FIELDS = Object.keys(CALL_COLUMNS) as CallField[];
 

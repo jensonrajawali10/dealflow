@@ -1,5 +1,6 @@
-/** Who held the asset: the member (self), a spouse, a joint account or a dependent child. */
-export type TradeOwner = 'self' | 'spouse' | 'joint' | 'dependent';
+import type { TradeOwner } from '../core/types';
+
+export type { TradeOwner };
 
 /**
  * A row's Filing Status. An amended row replaces a row reported earlier, and a deleted row withdraws one: it

@@ -1,0 +1,149 @@
+import { expect, it } from 'vitest';
+import { insertDraft, type NewDraft } from '../../src/core/drafts';
+import { asset, call, draft, person, source } from '../../src/db/schema';
+import { createTestDb } from '../helpers/db';
+
+const FILING = 'https://disclosures-clerk.house.gov/public_disc/ptr-pdfs/2024/20025207.pdf';
+const ARCHIVED = `https://web.archive.org/web/20240606120000/${FILING}`;
+
+async function setup() {
+  const db = await createTestDb();
+  const [member] = await db.insert(person).values({ slug: 'sample-member', name: 'Sample member', group: 'congress' }).returning();
+  const [msft] = await db.insert(asset).values({ ticker: 'MSFT', name: 'Microsoft Corporation', type: 'stock' }).returning();
+  return { db, member, msft };
+}
+
+/** A filing row that needs a person's eyes: its trade date is after its filing date. */
+const tradeDraft = (personId: number, assetId: number, over: Partial<NewDraft> = {}): NewDraft => ({
+  feed: 'congress',
+  kind: 'call',
+  reason: 'bad_date',
+  sourceUrl: FILING,
+  confidence: 'low',
+  personId,
+  assetId,
+  type: 'trade',
+  direction: 'bullish',
+  madeAt: new Date('2024-07-01T16:00:00Z'),
+  tradeDate: '2024-07-01',
+  owner: 'spouse',
+  amountRange: '$1,001 - $15,000',
+  externalId: 'house:20025207:3',
+  agentNotes: 'The row is dated after the filing.',
+  source: {
+    url: FILING,
+    archivedUrl: ARCHIVED,
+    outlet: 'U.S. House of Representatives, Office of the Clerk',
+    publishedAt: new Date('2024-06-05T16:00:00Z'),
+    excerpt: 'SP Microsoft Corporation - Common Stock (MSFT) [ST] P 07/01/2024 06/05/2024 $1,001 - $15,000',
+  },
+  ...over,
+});
+
+it('stores a trade draft with its source and what the row said, and no call', async () => {
+  const { db, member, msft } = await setup();
+  const id = await insertDraft(db, tradeDraft(member.id, msft.id));
+
+  const [saved] = await db.select().from(source);
+  expect(saved).toMatchObject({
+    url: FILING,
+    archivedUrl: ARCHIVED,
+    outlet: 'U.S. House of Representatives, Office of the Clerk',
+    publishedAt: new Date('2024-06-05T16:00:00Z'),
+    excerpt: 'SP Microsoft Corporation - Common Stock (MSFT) [ST] P 07/01/2024 06/05/2024 $1,001 - $15,000',
+  });
+  expect(await db.select().from(draft)).toEqual([
+    {
+      id,
+      jobId: null,
+      personId: member.id,
+      assetId: msft.id,
+      madeAt: new Date('2024-07-01T16:00:00Z'),
+      type: 'trade',
+      direction: 'bullish',
+      targetValue: null,
+      deadline: null,
+      claimText: null,
+      resolutionTest: null,
+      sourceId: saved.id,
+      previousCallId: null,
+      confidence: 'low',
+      agentNotes: 'The row is dated after the filing.',
+      kind: 'call',
+      reason: 'bad_date',
+      feed: 'congress',
+      status: 'pending',
+      externalId: 'house:20025207:3',
+      owner: 'spouse',
+      amountRange: '$1,001 - $15,000',
+      tradeDate: '2024-07-01',
+    },
+  ]);
+  expect(await db.select().from(call)).toEqual([]); // a draft is never published by being stored
+});
+
+it('stores a filing that could not be read with just its feed, link and confidence', async () => {
+  const { db } = await setup();
+  const scan = 'https://disclosures-clerk.house.gov/public_disc/ptr-pdfs/2013/8216060.pdf';
+  await insertDraft(db, { feed: 'congress', kind: 'unparsed_filing', sourceUrl: scan, confidence: 'low', externalId: 'house:8216060' });
+
+  const [saved] = await db.select().from(source);
+  expect(saved).toMatchObject({ url: scan, archivedUrl: null, outlet: null, publishedAt: null, excerpt: null });
+  const [row] = await db.select().from(draft);
+  expect(row).toMatchObject({
+    kind: 'unparsed_filing',
+    feed: 'congress',
+    status: 'pending',
+    confidence: 'low',
+    externalId: 'house:8216060',
+    sourceId: saved.id,
+    personId: null,
+    assetId: null,
+    type: null,
+    reason: null,
+  });
+});
+
+it('the source link a draft is stored under is sourceUrl, whatever link its source carries', async () => {
+  const { db, member, msft } = await setup();
+  const other = 'https://example.com/another-copy.pdf';
+  await insertDraft(db, tradeDraft(member.id, msft.id, { sourceUrl: other }));
+  expect((await db.select().from(source))[0].url).toBe(other);
+});
+
+it('rejects an external id another draft has, and a failed insert writes nothing', async () => {
+  const { db, member, msft } = await setup();
+  const first = await insertDraft(db, tradeDraft(member.id, msft.id));
+  await expect(insertDraft(db, tradeDraft(member.id, msft.id, { reason: 'unresolved_asset' }))).rejects.toThrow(
+    `externalId "house:20025207:3" is already used by draft ${first}`,
+  );
+  // An unknown person fails at the draft insert, after the source row was written: that row must be rolled back.
+  await expect(insertDraft(db, tradeDraft(9999, msft.id, { externalId: 'house:20025207:4' }))).rejects.toThrow();
+  expect(await db.select().from(draft)).toHaveLength(1);
+  expect(await db.select().from(source)).toHaveLength(1);
+});
+
+it('drafts without an external id can repeat', async () => {
+  const { db, member, msft } = await setup();
+  await insertDraft(db, tradeDraft(member.id, msft.id, { externalId: undefined }));
+  await insertDraft(db, tradeDraft(member.id, msft.id, { externalId: undefined }));
+  expect(await db.select().from(draft)).toHaveLength(2);
+});
+
+it('needs a source link, and refuses call fields the draft table has no column for', async () => {
+  const { db, member, msft } = await setup();
+  await expect(insertDraft(db, tradeDraft(member.id, msft.id, { sourceUrl: ' ' }))).rejects.toThrow(
+    'A draft needs the URL of its source',
+  );
+  await expect(
+    insertDraft(db, tradeDraft(member.id, msft.id, { deadlineMoved: true, notScorableReason: 'vague', claimTopic: 'deliveries' })),
+  ).rejects.toThrow("A draft can't hold deadlineMoved, notScorableReason, claimTopic");
+  expect(await db.select().from(draft)).toEqual([]);
+  expect(await db.select().from(source)).toEqual([]);
+});
+
+it('a draft row stored without a kind or status is a pending call draft', async () => {
+  const { db } = await setup();
+  const [row] = await db.insert(draft).values({}).returning();
+  expect(row).toMatchObject({ kind: 'call', status: 'pending' });
+});
