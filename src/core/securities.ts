@@ -11,7 +11,7 @@ const OTHER_HEADER = 'ACT Symbol|Security Name|Exchange|CQS Symbol|ETF|Round Lot
 const TRAILER = 'File Creation Time:';
 const CHUNK = 1000;
 
-/** Fewer kept securities than this means a broken download, not a real list (the real one has about 9,000). */
+/** Fewer kept securities than this means a broken download, not a real list (the real one has about 11,500 on 2026-11-10). */
 export const MIN_SECURITIES = 3000;
 
 export type Security = { ticker: string; name: string; type: 'stock' | 'etf' };
@@ -58,10 +58,11 @@ const NAME_DROPS: [reason: string, pattern: RegExp][] = [
   ['note', /\b(notes?|ETNs?)\b/i],
   ['debenture', /\bdebentures?\b/i],
   ['bond', /\bbonds?\b/i],
-  ['closed_end_fund', /\bclosed end fund\b/i],
 ];
-/** A listing that names a share, a stock or an ADR/ADS. Used for the Nasdaq file, where every name ends in " - <what it is>". */
-const SHARE_WORDS = /\b(stock|shares?|ADRs?|ADSs?|depositary|depository)\b/i;
+/** A listing that names a share, a stock, an ADR/ADS, partnership common units or a closed-end fund (Nasdaq's tag for BDCs such as ARCC). Used for the Nasdaq file, where every name ends in " - <what it is>". */
+const SHARE_WORDS = /\b(stock|shares?|ADRs?|ADSs?|depositary|depository)\b|\b(common units|units representing|closed end fund)\b/i;
+/** Listed partnership and LLC equity (EPD, ET): "Common Units", "Units representing ... interests". Not SPAC units. */
+const PARTNERSHIP_UNITS = /\b(common units|units representing)\b/i;
 
 /**
  * Decides whether a listing is a stock or ETF we keep. First match wins; the reason is counted.
@@ -72,16 +73,18 @@ const SHARE_WORDS = /\b(stock|shares?|ADRs?|ADSs?|depositary|depository)\b/i;
  *  3. `bad_symbol`: anything but letters, digits, "." and "$".
  *  4. `preferred`: "$" in the symbol (otherlisted writes preferreds as ABR$D).
  *  5. `unit` / `warrant` / `right`: symbol suffix .U / .W or .WS / .R (otherlisted, e.g. AAC.U).
- *  6. Name keywords, for non-ETFs: `preferred` (also "preference", "cumulative", "perpetual"), `unit` (units),
- *     `warrant`, `right`, `note` (notes and ETNs), `debenture`, `bond`, `closed_end_fund` (Nasdaq's tag for funds
- *     and BDCs). ETFs only get the ETN check, because "Preferred" and "Bond" are common in honest ETF names.
+ *  6. Name keywords, for non-ETFs: `preferred` (also "preference", "cumulative", "perpetual"), `unit` (SPAC-style
+ *     "Unit", "Units, each consisting of ..."; but NOT "Common Units" or "Units representing ... interests", which are
+ *     partnership and LLC equity such as EPD and ET), `warrant`, `right`, `note` (notes and ETNs), `debenture`,
+ *     `bond`. ETFs only get the ETN check, because "Preferred" and "Bond" are common in honest ETF names.
  *  7. `depositary_shares`: "Depositary Shares" that are not American Depositary Shares (fractions of a preferred).
- *  8. `unrecognized_type` (Nasdaq file, non-ETF): the part after " - " names no stock, share, ADR or ADS.
+ *  8. `unrecognized_type` (Nasdaq file, non-ETF): the part after " - " names no stock, share, ADR, ADS, common units or closed-end fund.
  *     Otherlisted names often carry no type word at all (Taiwan Semiconductor Manufacturing Company Ltd.), so
  *     there the keyword list above is all that is applied.
  * Kept: ETF flag Y becomes `etf`; everything else is a `stock` (common stock, ordinary and class shares, ADRs/ADSs,
- * REITs and trusts' shares of beneficial interest). When unsure the rule drops: a missing security only sends a trade
- * to review, a wrong one mis-scores it. Common units of MLPs are dropped for the same reason.
+ * REITs, trusts' shares of beneficial interest, closed-end funds and BDCs such as ARCC and MAIN, and partnership common
+ * units; ruling R2-23: members of Congress trade them and the NYSE file cannot tell them apart). Otherwise, when unsure,
+ * the rule drops: a missing security only sends a trade to review, a wrong one mis-scores it.
  */
 export function classify(row: Row, kind: FileKind): { keep: Security } | { drop: string } {
   if (row.test) return { drop: 'test_issue' };
@@ -92,7 +95,10 @@ export function classify(row: Row, kind: FileKind): { keep: Security } | { drop:
   if (/\.WS?$/.test(row.symbol)) return { drop: 'warrant' };
   if (/\.R$/.test(row.symbol)) return { drop: 'right' };
   const drops = row.etf ? NAME_DROPS.filter(([reason]) => reason === 'note') : NAME_DROPS;
-  for (const [reason, pattern] of drops) if (pattern.test(row.name)) return { drop: reason };
+  for (const [reason, pattern] of drops) {
+    if (reason === 'unit' && PARTNERSHIP_UNITS.test(row.name)) continue;
+    if (pattern.test(row.name)) return { drop: reason };
+  }
   if (!row.etf) {
     if (/\bdepositary shares\b/i.test(row.name) && !/\bamerican depositary shares\b/i.test(row.name)) {
       return { drop: 'depositary_shares' };

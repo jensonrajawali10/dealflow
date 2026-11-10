@@ -4,6 +4,7 @@ import { expect, it } from 'vitest';
 import { resolveAsset } from '../../src/core/assets';
 import { selectSecurities, syncSecurities } from '../../src/core/securities';
 import { asset, assetTicker } from '../../src/db/schema';
+import { runSyncSecurities } from '../../src/jobs/sync-securities';
 import { syncAssetsConfig } from '../../src/prices/load';
 import { createTestDb } from '../helpers/db';
 
@@ -27,8 +28,17 @@ it('keeps common stock, class shares, ADRs and ETFs; ETF flag sets the type', ()
   for (const t of ['GOOGL', 'BF.B', 'BRK.B', 'DOO']) expect(type(t), t).toBe('stock'); // class and voting shares
   for (const t of ['AAPG', 'AGMB', 'ABEV', 'BABA', 'ASML', 'CRON']) expect(type(t), t).toBe('stock'); // ADRs, ADSs, registry shares
   for (const t of ['SPY', 'QQQ', 'AADR', 'CSPF']) expect(type(t), t).toBe('etf'); // CSPF has "Preferred" in its name
-  expect(securities).toHaveLength(25);
+  expect(securities).toHaveLength(30);
   expect(securities.find((s) => s.ticker === 'BRK.B')?.name).toBe('Berkshire Hathaway Inc. New Common Stock');
+});
+
+it('keeps BDCs and partnership common units, and still drops SPAC units', () => {
+  const { securities, dropped } = selectSecurities(NASDAQ, OTHER);
+  const type = (t: string) => securities.find((s) => s.ticker === t)?.type;
+  for (const t of ['ARCC', 'MAIN', 'ARLP', 'ET', 'CAPL']) expect(type(t), t).toBe('stock'); // BDC, BDC, then common units
+  expect(type('AACIU')).toBeUndefined(); // "Units" of a SPAC
+  expect(type('AAC.U')).toBeUndefined();
+  expect(dropped.unit).toBe(2);
 });
 
 it('drops test issues, NextShares, preferreds, units, warrants, rights and notes, counting each reason', () => {
@@ -42,7 +52,6 @@ it('drops test issues, NextShares, preferreds, units, warrants, rights and notes
     right: 2, // AACPR (name), AIIA.R (suffix)
     note: 3, // ADAMG, ABXL, AIQD (an ETN, although its ETF flag is Y)
     debenture: 1, // BHFAL
-    closed_end_fund: 1, // ARCC
   });
   const tickers = new Set(securities.map((s) => s.ticker));
   for (const t of ['ZVZZT', 'ZZZTX', 'NXSHR', 'ABR$D', 'AAC.U', 'AAC.W', 'AIIA.R', 'ADAMG', 'AIQD', 'BHFAL']) {
@@ -61,7 +70,7 @@ it('inserts new securities with their asset_ticker row and price symbols (BRK.B 
   const db = await createTestDb();
   const { fetchFn, requests, sleep } = fakeFetch();
   const summary = await syncSecurities(db, { fetchFn, sleep, minSecurities: 1 });
-  expect(summary).toMatchObject({ inserted: 25, renamed: 0, unchanged: 0 });
+  expect(summary).toMatchObject({ inserted: 30, renamed: 0, unchanged: 0 });
   expect(requests.map((r) => r.url)).toEqual([
     'https://www.nasdaqtrader.com/dynamic/symdir/nasdaqlisted.txt',
     'https://www.nasdaqtrader.com/dynamic/symdir/otherlisted.txt',
@@ -73,7 +82,7 @@ it('inserts new securities with their asset_ticker row and price symbols (BRK.B 
   const [link] = await db.select().from(assetTicker).where(eq(assetTicker.assetId, brk!.id));
   expect(link).toMatchObject({ ticker: 'BRK.B', validFrom: null, validTo: null });
   expect(await resolveAsset(db, { ticker: 'qqq', on: '2024-01-02' })).toMatchObject({ type: 'etf', returnSymbol: 'QQQ.US' });
-  expect(await db.select().from(asset)).toHaveLength(25);
+  expect(await db.select().from(asset)).toHaveLength(30);
 });
 
 it('leaves config assets untouched and renames a non-config asset whose name changed', async () => {
@@ -85,7 +94,7 @@ it('leaves config assets untouched and renames a non-config asset whose name cha
 
   const { fetchFn, sleep } = fakeFetch();
   const summary = await syncSecurities(db, { fetchFn, sleep, minSecurities: 1 });
-  expect(summary).toMatchObject({ inserted: 25 - 3, renamed: 1, unchanged: 2 }); // AAPL renamed; SPY, QQQ left alone
+  expect(summary).toMatchObject({ inserted: 30 - 3, renamed: 1, unchanged: 2 }); // AAPL renamed; SPY, QQQ left alone
 
   expect((await db.select().from(asset).where(eq(asset.id, old.id)))[0]).toMatchObject({
     name: 'Apple Inc. - Common Stock',
@@ -94,7 +103,7 @@ it('leaves config assets untouched and renames a non-config asset whose name cha
   const spy = (await resolveAsset(db, { ticker: 'SPY', on: '2024-01-02' }))!;
   expect(spy).toMatchObject({ slug: 'spy', name: 'SPDR S&P 500 ETF Trust', levelSymbol: 'SPY.US' });
   expect(spy.name).not.toBe('State Street SPDR S&P 500 ETF Trust');
-  expect(await db.select().from(asset)).toHaveLength(before + 22);
+  expect(await db.select().from(asset)).toHaveLength(before + 27);
 });
 
 it('a second run changes nothing; a ticker missing from the files is left alone', async () => {
@@ -110,7 +119,7 @@ it('a second run changes nothing; a ticker missing from the files is left alone'
   });
   const first = await snapshot();
   const second = await syncSecurities(db, { fetchFn, sleep, minSecurities: 1 });
-  expect(second).toMatchObject({ inserted: 0, renamed: 0, unchanged: 25 });
+  expect(second).toMatchObject({ inserted: 0, renamed: 0, unchanged: 30 });
   expect(await snapshot()).toEqual(first);
   expect(first.assets.find((a) => a.id === gone.id)).toMatchObject({ ticker: 'TWTR', name: 'Twitter, Inc.', delistedOn: null });
 });
@@ -118,7 +127,18 @@ it('a second run changes nothing; a ticker missing from the files is left alone'
 it('refuses to run when fewer than 3,000 securities survive the filter', async () => {
   const db = await createTestDb();
   const { fetchFn, sleep } = fakeFetch();
-  await expect(syncSecurities(db, { fetchFn, sleep })).rejects.toThrow(/only 25 securities survived the filter \(need 3000\)/);
+  await expect(syncSecurities(db, { fetchFn, sleep })).rejects.toThrow(/only 30 securities survived the filter \(need 3000\)/);
   expect(await db.select().from(asset)).toHaveLength(0);
   expect(await db.select().from(assetTicker)).toHaveLength(0);
+});
+
+it('on an empty database the job creates the config assets first, so SPY is one asset and the config one', async () => {
+  const db = await createTestDb();
+  const { fetchFn, sleep } = fakeFetch();
+  await runSyncSecurities(db, { fetchFn, sleep, minSecurities: 1 });
+  await syncAssetsConfig(db); // what the nightly price job does later
+  const spy = await db.select({ id: asset.id, slug: asset.slug }).from(assetTicker).innerJoin(asset, eq(asset.id, assetTicker.assetId)).where(eq(assetTicker.ticker, 'SPY'));
+  expect(spy).toHaveLength(1);
+  expect(spy[0].slug).toBe('spy');
+  expect((await db.select().from(asset).where(eq(asset.ticker, 'SPY')))).toHaveLength(1);
 });

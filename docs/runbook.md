@@ -66,10 +66,10 @@ From this folder, against whatever `DATABASE_URL` is in `.env`:
 
 ## The list of US stocks and ETFs
 
-`npm run job:sync-securities` downloads Nasdaq's two free symbol files (`nasdaqlisted.txt`, `otherlisted.txt` on nasdaqtrader.com, no key) and adds every listed stock and ETF to the asset table, so a Congress trade can be matched to its ticker. It runs in the Congress import workflow before the import. It prints how many it added, renamed and left alone, and how many it dropped and why. Running it twice changes nothing.
+`npm run job:sync-securities` first loads the config assets (SPY and the rest), then downloads Nasdaq's two free symbol files (`nasdaqlisted.txt`, `otherlisted.txt` on nasdaqtrader.com, no key) and adds every listed stock and ETF to the asset table, so a Congress trade can be matched to its ticker. It runs in the Congress import workflow before the import. It prints how many it added, renamed and left alone, and how many it dropped and why. Running it twice changes nothing.
 
-- It keeps common stock, ordinary and class shares, ADRs and ETFs. It drops test issues, preferreds, units, warrants, rights, notes, debentures, bonds and closed-end funds. When unsure it drops: a missing security only sends a trade to review, a wrong one would mis-score it.
-- It refuses to run, and changes nothing, if fewer than 3,000 securities come out of the files. That means a broken download.
+- It keeps common stock, ordinary and class shares, ADRs and ETFs. It keeps closed-end funds, BDCs and partnership common units (members of Congress trade them). It drops test issues, preferreds, SPAC units, warrants, rights, notes, debentures and bonds. When unsure it drops: a missing security only sends a trade to review, a wrong one would mis-score it.
+- It refuses to run, and changes nothing, if fewer than 3,000 securities come out of the files (a real run gives about 11,500, as on 2026-11-10). That means a broken download.
 - Securities nobody has traded get no prices. The nightly price job only loads config assets and assets some call refers to, so the nightly load stays small.
 - Known limits: companies that no longer trade (Twitter, Activision) are not in the list, so their trades stay in review until the price provider's delisted list can be loaded (needs the paid key). A company that changed ticker (FB to META) only resolves under its current symbol. The price symbol (`BRK.B` becomes `BRK-B.US`) follows EODHD's convention but has not been checked against the live API yet.
 

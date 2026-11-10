@@ -91,7 +91,7 @@ async function symbolFor(db: Db, a: AssetRow): Promise<string | null> {
 
 /**
  * The assets worth downloading prices for: config assets (slug set) plus every asset at least one call refers to.
- * The asset table also holds the whole US stock and ETF list (about 9,000 rows), which nobody has called yet.
+ * The asset table also holds the whole US stock and ETF list (about 11,500 rows on 2026-11-10), which nobody has called yet.
  */
 export async function assetIdsInUse(db: Db): Promise<number[]> {
   const config = await db.select({ id: asset.id }).from(asset).where(isNotNull(asset.slug));

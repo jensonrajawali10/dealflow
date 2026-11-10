@@ -50,3 +50,18 @@ test('falls back to an exact case-insensitive name match', async () => {
   expect(await resolveAsset(db, { name: 'Apple', on: '2020-01-02' })).toBeNull();
   expect(await resolveAsset(db, { on: '2020-01-02' })).toBeNull();
 });
+
+test('two assets sharing a ticker: the config asset wins, otherwise the lowest id', async () => {
+  const db = await createTestDb();
+  const add = async (name: string, slug: string | null) => {
+    const [a] = await db.insert(asset).values({ slug, ticker: 'DUP', name, type: 'stock' }).returning();
+    await db.insert(assetTicker).values({ assetId: a.id, ticker: 'DUP', validFrom: null, validTo: null });
+    return a;
+  };
+  const first = await add('First', null);
+  const second = await add('Second', null);
+  expect((await resolveAsset(db, { ticker: 'DUP', on: '2024-01-02' }))?.id).toBe(first.id);
+  const config = await add('Config', 'dup');
+  expect((await resolveAsset(db, { ticker: 'DUP', on: '2024-01-02' }))?.id).toBe(config.id);
+  expect(second.id).toBeGreaterThan(first.id);
+});

@@ -1,4 +1,4 @@
-import { and, eq, isNull, lte, gte, or, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, lte, gte, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { asset, assetTicker } from '../db/schema';
 
@@ -6,7 +6,7 @@ export type Asset = typeof asset.$inferSelect;
 
 /**
  * Finds the asset a ticker pointed to on a date (case-insensitive, valid_from/valid_to inclusive,
- * null = open-ended), else an exact case-insensitive name match. Null when nothing matches.
+ * null = open-ended), else an exact case-insensitive name match. When several assets match a ticker: a config asset (slug set) first, then the lowest id. Null when nothing matches.
  */
 export async function resolveAsset(
   db: Db,
@@ -24,6 +24,7 @@ export async function resolveAsset(
           or(isNull(assetTicker.validTo), gte(assetTicker.validTo, q.on)),
         ),
       )
+      .orderBy(sql`${asset.slug} is null`, asc(asset.id)) // a config asset first, then the lowest id
       .limit(1);
     if (rows[0]) return rows[0].asset;
   }

@@ -21,4 +21,7 @@ XOM|ExxonMobil Holdings Corporation Common Stock|N|XOM|N|100|N|XOM
 ZZZTX|TXSE Test Stk 5 Common Stock|F|ZZZTX|N|40|Y|ZZZTX
 XYZ.WS|Example Acquisition Corp. Warrants|N|XYZ.WS|N|100|N|XYZ+
 CSPF|Cohen & Steers Preferred and Income Opportunities Active ETF|P|CSPF|Y|100|N|CSPF
+ET|Energy Transfer LP Common Units|F|ET|N|100|N|ET
+MAIN|Main Street Capital Corporation Common Stock|N|MAIN|N|100|N|MAIN
+CAPL|CrossAmerica Partners LP Common Units representing limited partner interests|N|CAPL|N|100|N|CAPL
 File Creation Time: 1109202621:31||||||
