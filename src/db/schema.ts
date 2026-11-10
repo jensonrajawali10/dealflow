@@ -205,6 +205,7 @@ export const job = pgTable('job', {
   status: text('status').$type<JobStatus>().notNull().default('queued'),
   cursor: jsonb('cursor'), // where a stopped collector resumes
   mistakes: jsonb('mistakes').$type<JobMistake[]>(), // the wrong spot-checked drafts of a returned job
+  // Requests used so far and the request cap of the job: the collector's budget counts requests, not dollars.
   costSoFar: doublePrecision('cost_so_far').notNull().default(0),
   costCap: doublePrecision('cost_cap'),
   errorRate: doublePrecision('error_rate'),

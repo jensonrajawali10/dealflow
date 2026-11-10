@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { draft, source } from '../db/schema';
 import type { Conn, NewCall, NewSource } from './calls';
-import type { Confidence, DraftKind, Group } from './types';
+import type { Confidence, DraftKind, DraftStatus, Group } from './types';
 
 /**
  * A call that waits for review instead of being published, or a filing that could not be read. It carries
@@ -19,6 +19,10 @@ export type NewDraft = Partial<Omit<NewCall, 'source'>> & {
   confidence: Confidence;
   jobId?: number;
   agentNotes?: string;
+  /** `pending` when left out. The AI collector stores a quote it could not find on the page as `auto_rejected`. */
+  status?: DraftStatus;
+  /** The part of the fetched source text around the quote (about 300 characters). */
+  fetchedTextSnippet?: string;
 };
 
 /** Call fields the draft table has no column for yet. */
@@ -74,6 +78,8 @@ export async function insertDraft(db: Db | Conn, d: NewDraft): Promise<number> {
         tradeDate: d.tradeDate,
         notScorableReason: d.notScorableReason,
         claimTopic: d.claimTopic,
+        status: d.status,
+        fetchedTextSnippet: d.fetchedTextSnippet,
       })
       .returning({ id: draft.id });
     return id;

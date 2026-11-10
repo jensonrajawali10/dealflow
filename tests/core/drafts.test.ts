@@ -153,3 +153,15 @@ it('a draft row stored without a kind or status is a pending call draft', async 
   const [row] = await db.insert(draft).values({}).returning();
   expect(row).toMatchObject({ kind: 'call', status: 'pending' });
 });
+
+it('stores a status and the fetched text snippet when given; a draft without them is pending with no snippet', async () => {
+  const { db, member, msft } = await setup();
+  const plain = await insertDraft(db, tradeDraft(member.id, msft.id));
+  const rejected = await insertDraft(
+    db,
+    tradeDraft(member.id, msft.id, { externalId: 'house:20025207:4', status: 'auto_rejected', fetchedTextSnippet: 'the text around the quote' }),
+  );
+  const rows = await db.select().from(draft).orderBy(draft.id);
+  expect(rows.find((r) => r.id === plain)).toMatchObject({ status: 'pending', fetchedTextSnippet: null });
+  expect(rows.find((r) => r.id === rejected)).toMatchObject({ status: 'auto_rejected', fetchedTextSnippet: 'the text around the quote' });
+});
