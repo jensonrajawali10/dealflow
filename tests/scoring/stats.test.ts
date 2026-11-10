@@ -197,14 +197,31 @@ describe('computePersonStats', () => {
     expect(vague).toMatchObject({ allCalls: 1, scorableCalls: 0, scorableShare: 0, hitRate: null, spanDays: 0, eligible: false });
   });
 
-  it('19 scorable calls → not eligible; 20 spanning 729 days → not eligible; 20 spanning 730 → eligible', () => {
+  it('19 closed calls → not eligible; 20 spanning 729 days → not eligible; 20 spanning 730 → eligible', () => {
     const stats = (n: number, last: string) => {
       const { calls, outcomes } = rightCalls(n, '2023-01-02', last);
       return computePersonStats(1, 'tv', calls, outcomes, null);
     };
-    expect(stats(19, '2025-06-02')).toMatchObject({ scorableCalls: 19, spanDays: 882, eligible: false });
-    expect(stats(20, '2024-12-31')).toMatchObject({ scorableCalls: 20, spanDays: 729, eligible: false });
-    expect(stats(20, '2025-01-01')).toMatchObject({ scorableCalls: 20, spanDays: 730, eligible: true });
+    expect(stats(19, '2025-06-02')).toMatchObject({ closedScored: 19, spanDays: 882, eligible: false });
+    expect(stats(20, '2024-12-31')).toMatchObject({ closedScored: 20, spanDays: 729, eligible: false });
+    expect(stats(20, '2025-01-01')).toMatchObject({ closedScored: 20, spanDays: 730, eligible: true });
+  });
+
+  it('open calls do not count toward the 20 (ruling R7e)', () => {
+    // 25 open calls spanning 882 days: scorable, but none scored yet.
+    const open = Array.from({ length: 25 }, (_, i) => call(i + 1, i === 24 ? '2025-06-02' : '2023-01-02'));
+    const allOpen = computePersonStats(1, 'tv', open, open.map((c) => outcome(c.id, 1, 'open')), null);
+    expect(allOpen).toMatchObject({ scorableCalls: 25, closedScored: 0, spanDays: 882, eligible: false });
+
+    // 19 closed calls and 5 open ones: 24 scorable calls, still one closed call short.
+    const { calls, outcomes } = rightCalls(19, '2023-01-02', '2025-06-02');
+    const more = [20, 21, 22, 23, 24].map((id) => call(id, '2024-03-01'));
+    const mixed = computePersonStats(1, 'tv', [...calls, ...more], [...outcomes, ...more.map((c) => outcome(c.id, 1, 'open'))], null);
+    expect(mixed).toMatchObject({ scorableCalls: 24, closedScored: 19, spanDays: 882, eligible: false });
+
+    // The 20th closed call makes the person eligible, whichever way it was judged.
+    const closed = [...outcomes, outcome(20, 1, 'wrong'), ...more.slice(1).map((c) => outcome(c.id, 1, 'open'))];
+    expect(computePersonStats(1, 'tv', [...calls, ...more], closed, null)).toMatchObject({ closedScored: 20, eligible: true });
   });
 
   it('measures the span between New York dates', () => {
@@ -391,15 +408,22 @@ describe('rankLeaderboard', () => {
     expect(ids(people, 'congress')).toEqual([3]);
   });
 
-  it('breaks ties by personId and puts an eligible person without a gap last', () => {
-    const tied = [
-      person(12, 'tv', { gap: 0.03 }),
-      person(10, 'strategist'), // eligible, but no gap
-      person(11, 'congress', { gap: 0.03 }),
-      person(9, 'tv', { gap: -0.5 }),
-    ];
-    expect(ids(tied, 'overall')).toEqual([11, 12, 9, 10]);
+  it('breaks ties by personId', () => {
+    const tied = [person(12, 'tv', { gap: 0.03 }), person(11, 'congress', { gap: 0.03 }), person(9, 'tv', { gap: -0.5 })];
+    expect(ids(tied, 'overall')).toEqual([11, 12, 9]);
     expect(ids([person(8, 'ceo', { claimWilson: 0.5 }), person(3, 'ceo', { claimWilson: 0.5 })], 'ceo')).toEqual([3, 8]);
+  });
+
+  it('leaves an eligible person without a gap off the gap-ranked boards (ruling R7d)', () => {
+    const stats = [
+      person(1, 'tv', { gap: 0.02 }),
+      person(2, 'strategist'), // eligible, but no portfolio (say, only rate calls): nothing to rank by
+      person(3, 'strategist', { gap: -0.4 }),
+      person(4, 'tv', { gap: 0 }), // a gap of zero is a gap
+    ];
+    expect(ids(stats, 'overall')).toEqual([1, 4, 3]);
+    expect(ids(stats, 'strategist')).toEqual([3]);
+    expect(ids(stats, 'tv')).toEqual([1, 4]);
   });
 
   it('leaves the input as it was', () => {

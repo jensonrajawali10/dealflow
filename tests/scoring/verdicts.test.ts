@@ -289,6 +289,19 @@ describe('reaffirms', () => {
     expect(positionFor(3, threads)).toBeNull(); // a hold with no stance of its own
   });
 
+  it('positionFor answers from the thread result it is given, call after call', () => {
+    // The same call ids in two thread results: each lookup reads its own result, not the one asked before.
+    const long = buildThreads([stance(), stance({ id: 2, assetId: 3 })], cal, today);
+    const short = buildThreads([stance({ direction: 'bearish' })], cal, today);
+    for (let round = 0; round < 2; round++) {
+      expect(positionFor(1, long)).toEqual(held(1));
+      expect(positionFor(2, long)).toEqual(held(1, { callId: 2 }));
+      expect(positionFor(1, short)).toEqual(held(-1));
+      expect(positionFor(2, short)).toBeNull();
+    }
+    expect(positionFor(1, long)).toBe(long.positions[0]); // the position itself, not a copy
+  });
+
   it('a reaffirm of a buy dropped as a same-day reversal carries same_day_reversal itself', () => {
     // The annotations buildThreads gives a buy, a reaffirm and a sell made the same day (only the sell's
     // position remains).

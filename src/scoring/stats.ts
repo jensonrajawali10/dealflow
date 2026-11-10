@@ -43,7 +43,7 @@ export type PersonStats = {
 
 /** Leaderboard minimums (spec 4.5). */
 const MIN_RESOLVED_CLAIMS = 20;
-const MIN_SCORABLE_CALLS = 20;
+const MIN_CLOSED_CALLS = 20;
 const MIN_SPAN_DAYS = 730;
 /** The groups on the overall board: everyone but CEOs, whose claims aren't trades. */
 const OVERALL_GROUPS: readonly Group[] = ['tv', 'strategist', 'congress'];
@@ -68,11 +68,11 @@ export function wilsonLowerBound(successes: number, n: number, z = 1.96): number
  * thread annotations (rulings R5d and R7b): each belongs to a position already counted through the call that
  * opened it, so it counts in allCalls only. Every other call is counted.
  * - A counted call is scorable unless its verdict is not_scorable, and closed once right or wrong: an open call
- *   counts toward scorableCalls, spanDays and eligibility, but not toward hitRate.
+ *   counts toward scorableCalls and spanDays, but not toward hitRate or the 20 calls of eligibility.
  * - resolvedClaims counts the claims judged under rule 3; a claim that isn't scorable doesn't count, whatever
  *   its resolution. deadlinesMoved counts every claim with deadlineMoved set.
- * - Eligible: a CEO with 20 resolved claims; anyone else with 20 scorable calls whose New York made_at dates
- *   span at least 730 days.
+ * - Eligible: a CEO with 20 resolved claims; anyone else with 20 closed calls (ruling R7e: spec 4.5's "20
+ *   scored calls") and scorable calls whose New York made_at dates span at least 730 days.
  * Throws when a call is another person's, or a counted call has no outcome: both are programming errors.
  */
 export function computePersonStats(
@@ -123,28 +123,26 @@ export function computePersonStats(
     eligible:
       group === 'ceo'
         ? claims.length >= MIN_RESOLVED_CLAIMS
-        : scorable.length >= MIN_SCORABLE_CALLS && spanDays >= MIN_SPAN_DAYS,
+        : closed.length >= MIN_CLOSED_CALLS && spanDays >= MIN_SPAN_DAYS,
   };
 }
 
 /**
  * A leaderboard (spec 4.5): one group's eligible people, or `overall` for TV pundits, strategists and Congress
  * together. CEOs rank by claimWilson and everyone else by gap, highest first, ties to the lower personId. An
- * eligible person with a null gap (no portfolio, e.g. only rate calls) can't be placed by it and comes last.
- * Returns a new array.
+ * eligible person with nothing to rank by is left off (ruling R7d): a null gap means no portfolio, e.g. only
+ * rate calls. Returns a new array.
  */
 export function rankLeaderboard(stats: PersonStats[], board: Group | 'overall'): PersonStats[] {
   const onBoard = (s: PersonStats) => (board === 'overall' ? OVERALL_GROUPS.includes(s.group) : s.group === board);
   const score = (s: PersonStats) => (board === 'ceo' ? s.claimWilson : s.gap);
   return stats
-    .filter((s) => s.eligible && onBoard(s))
-    .sort((a, b) => highestFirst(score(a), score(b)) || a.personId - b.personId);
-}
-
-/** Sort order for scores: highest first, and null after every number. */
-function highestFirst(a: number | null, b: number | null): number {
-  if (a === null || b === null) return Number(a === null) - Number(b === null);
-  return b - a;
+    .flatMap((s) => {
+      const by = score(s);
+      return s.eligible && onBoard(s) && by !== null ? [{ s, by }] : [];
+    })
+    .sort((a, b) => b.by - a.by || a.s.personId - b.s.personId)
+    .map(({ s }) => s);
 }
 
 /** Ruling R7a: a stat that isn't a finite number is null. */

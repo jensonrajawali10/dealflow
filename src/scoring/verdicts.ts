@@ -75,10 +75,21 @@ const UNMEASURED = {
   benchmark3m: null,
 };
 
-/** The position a call is scored on (ruling R5d): its own, or for a reaffirm, the reaffirmed call's. */
+/** Each thread result's positions by the call that opened them, built on first use. */
+const positionsByCall = new WeakMap<ThreadResult, Map<number, Position>>();
+
+/**
+ * The position a call is scored on (ruling R5d): its own, or for a reaffirm, the reaffirmed call's. The
+ * positions are indexed once per thread result, so scoring every call stays linear: pass a finished result
+ * (buildThreads'), not one whose positions change between lookups.
+ */
 export function positionFor(callId: number, threads: ThreadResult): Position | null {
-  const scoredOn = threads.annotations.get(callId)?.reaffirmsCallId ?? callId;
-  return threads.positions.find((p) => p.callId === scoredOn) ?? null;
+  let byCall = positionsByCall.get(threads);
+  if (!byCall) {
+    byCall = new Map(threads.positions.map((p) => [p.callId, p]));
+    positionsByCall.set(threads, byCall);
+  }
+  return byCall.get(threads.annotations.get(callId)?.reaffirmsCallId ?? callId) ?? null;
 }
 
 /**
