@@ -77,6 +77,9 @@ it('stores a trade draft with its source and what the row said, and no call', as
       owner: 'spouse',
       amountRange: '$1,001 - $15,000',
       tradeDate: '2024-07-01',
+      notScorableReason: null,
+      claimTopic: null,
+      callId: null,
     },
   ]);
   expect(await db.select().from(call)).toEqual([]); // a draft is never published by being stored
@@ -136,8 +139,8 @@ it('needs a source link, and refuses call fields the draft table has no column f
     'A draft needs the URL of its source',
   );
   await expect(
-    insertDraft(db, tradeDraft(member.id, msft.id, { deadlineMoved: true, notScorableReason: 'vague', claimTopic: 'deliveries' })),
-  ).rejects.toThrow("A draft can't hold deadlineMoved, notScorableReason, claimTopic");
+    insertDraft(db, tradeDraft(member.id, msft.id, { deadlineMoved: true })),
+  ).rejects.toThrow("A draft can't hold deadlineMoved");
   expect(await db.select().from(draft)).toEqual([]);
   expect(await db.select().from(source)).toEqual([]);
 });

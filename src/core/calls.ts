@@ -263,7 +263,8 @@ function withoutUndefined<T extends object>(o: T): Partial<T> {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
 }
 
-async function lockCallWrites(tx: Conn): Promise<void> {
+/** Takes the lock that serializes call writes until the transaction ends. */
+export async function lockCallWrites(tx: Conn): Promise<void> {
   await tx.execute(sql`select pg_advisory_xact_lock(${CALL_WRITES_LOCK})`);
 }
 

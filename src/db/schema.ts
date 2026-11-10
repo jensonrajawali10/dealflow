@@ -221,6 +221,9 @@ export const draft = pgTable('draft', {
   owner: text('owner').$type<TradeOwner>(),
   amountRange: text('amount_range'),
   tradeDate: day('trade_date'),
+  notScorableReason: text('not_scorable_reason').$type<NotScorableReason>(),
+  claimTopic: text('claim_topic'),
+  callId: integer('call_id').references(() => call.id), // the call it was published as, or merged into
 });
 
 export const reviewLog = pgTable('review_log', {
