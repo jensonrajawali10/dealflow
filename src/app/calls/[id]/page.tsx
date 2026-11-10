@@ -63,7 +63,12 @@ export default async function CallReceipt({ params }: PageProps<'/calls/[id]'>) 
         <h1 className={styles.title}>{callHeadline(call, asset)}</h1>
         <p className={styles.meta}>
           Made {formatMadeAt(call.madeAt)}
-          {asset && ` · ${assetTitle(asset)}`}
+          {asset && (
+            <>
+              {' · '}
+              <Link href={`/assets/${asset.id}`}>{assetTitle(asset)}</Link>
+            </>
+          )}
         </p>
         <VerdictBadges view={page} />
       </header>

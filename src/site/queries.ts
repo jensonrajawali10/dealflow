@@ -1,5 +1,5 @@
 import { format, parseISO, subMonths } from 'date-fns';
-import { and, asc, desc, eq, gte, inArray, or, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, max, min, or, type SQL } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import {
   asset,
@@ -16,6 +16,8 @@ import {
 import type { NotScorableReason, Verdict } from '../core/types';
 import { nyDate } from '../prices/calendar';
 import type { PortfolioDay } from '../scoring/portfolio';
+import { rankLeaderboard, type PersonStats } from '../scoring/stats';
+import { headlineStats, type HeadlineStats } from './display';
 
 // Reads for the public pages. The site reads only what the scorer and the call writers stored; it computes nothing
 // that the scorer owns. Flag emails never leave this module: pages get only whether a call has an open flag.
@@ -89,7 +91,27 @@ export type CallPage = CallView & {
   changeLog: ChangeLogEntry[];
 };
 
-export type FlagInput = { callId: number; email: string; reason: string };
+/** The leaderboards, in the order the site lists them. */
+export const BOARDS = ['overall', 'tv', 'strategist', 'congress', 'ceo'] as const;
+export type Board = (typeof BOARDS)[number];
+
+/** Whether a URL segment names a board; anything else is a 404. */
+export const isBoard = (value: string): value is Board => (BOARDS as readonly string[]).includes(value);
+
+export type LeaderboardRow = {
+  rank: number;
+  person: PersonView;
+  stats: PersonStatsView;
+  /** What the row may show (ruling R7a): a yearly rate only for a portfolio spanning a year. */
+  headline: HeadlineStats;
+};
+/** One side of the compare page: the person, their stats (null until scored) and what their headline may show. */
+export type CompareSide = { person: PersonView; stats: PersonStatsView | null; headline: HeadlineStats };
+export type PersonLink = Pick<PersonView, 'id' | 'slug' | 'name' | 'group'>;
+export type PersonCall = CallView & { person: PersonLink };
+export type AssetPage = { asset: AssetView; calls: PersonCall[] };
+
+export type FlagInput ={ callId: number; email: string; reason: string };
 /**
  * `values` is what the person typed, filled in by the server action so a rejected form keeps it. It goes back only to
  * the person who submitted it, in the action's response; it must never be rendered into a shared or cached page.
@@ -146,6 +168,88 @@ export async function getPersonPage(db: Db, slug: string): Promise<PersonPage | 
   };
 }
 
+/**
+ * The people on a board, best first (ruling R11a): the scorer's eligible rows for the board, ranked by
+ * `rankLeaderboard`, each with the headline the person page would show.
+ */
+export async function getLeaderboard(db: Db, board: Board): Promise<LeaderboardRow[]> {
+  const rows = await db
+    .select({ person, stats: personStats })
+    .from(personStats)
+    .innerJoin(person, eq(person.id, personStats.personId));
+  const byId = new Map(rows.map((r) => [r.stats.personId, r]));
+  const ranked = rankLeaderboard(
+    rows.map((r): PersonStats => ({ ...r.stats, spanDays: r.stats.spanDays ?? 0 })),
+    board,
+  );
+  const ends = await portfolioEnds(
+    db,
+    ranked.map((s) => s.personId),
+  );
+  return ranked.map((s, i) => {
+    const row = byId.get(s.personId)!;
+    return { rank: i + 1, person: row.person, stats: row.stats, headline: headlineStats(row.stats, ends.get(s.personId) ?? []) };
+  });
+}
+
+/** Two people for the compare page; a side is null when its slug matches no one. */
+export async function getCompare(
+  db: Db,
+  slugA: string,
+  slugB: string,
+): Promise<{ a: CompareSide | null; b: CompareSide | null }> {
+  const found = await db
+    .select({ person, stats: personStats })
+    .from(person)
+    .leftJoin(personStats, eq(personStats.personId, person.id))
+    .where(inArray(person.slug, [slugA, slugB]));
+  const ends = await portfolioEnds(
+    db,
+    found.map((r) => r.person.id),
+  );
+  const side = (slug: string): CompareSide | null => {
+    const r = found.find((f) => f.person.slug === slug);
+    return r ? { person: r.person, stats: r.stats, headline: headlineStats(r.stats, ends.get(r.person.id) ?? []) } : null;
+  };
+  return { a: side(slugA), b: side(slugB) };
+}
+
+/** Everyone, by name: the compare page's pickers. */
+export function listPeople(db: Db): Promise<PersonLink[]> {
+  return db
+    .select({ id: person.id, slug: person.slug, name: person.name, group: person.group })
+    .from(person)
+    .orderBy(asc(person.name), asc(person.id));
+}
+
+/** Every call on an asset, newest first, each with who made it; null for an unknown id. */
+export async function getAssetPage(db: Db, id: number): Promise<AssetPage | null> {
+  const [a] = isRowId(id) ? await db.select().from(asset).where(eq(asset.id, id)) : [];
+  if (!a) return null;
+  const onAsset = eq(call.assetId, id);
+  const views = toViews(await joinedCalls(db, onAsset), await openFlagged(db, onAsset));
+  return {
+    asset: { id: a.id, name: a.name, ticker: a.ticker, type: a.type },
+    calls: await withPeople(db, views),
+  };
+}
+
+/** The newest calls across everyone, for the home page. */
+export async function getLatestCalls(db: Db, limit: number): Promise<PersonCall[]> {
+  const rows = await joinedCalls(db, undefined, limit);
+  if (rows.length === 0) return [];
+  const shown = new Set(rows.map((r) => r.call.id));
+  const flagged = await openFlagged(db, inArray(call.id, [...shown]));
+  // A reaffirm shows the verdict of the call it reaffirms, which may not be among the newest.
+  const reaffirmed = rows.flatMap((r) => (r.call.reaffirmsCallId === null ? [] : [r.call.reaffirmsCallId]));
+  const extra = reaffirmed.length === 0 ? [] : await joinedCalls(db, inArray(call.id, reaffirmed));
+  const views = toViews([...rows, ...extra.filter((r) => !shown.has(r.call.id))], flagged);
+  return withPeople(
+    db,
+    views.filter((v) => shown.has(v.call.id)),
+  );
+}
+
 /** Everything the call page shows, or null for an unknown id. */
 export async function getCallPage(db: Db, id: number): Promise<CallPage | null> {
   const [self] = await db.select().from(call).where(eq(call.id, id));
@@ -200,15 +304,72 @@ export async function submitFlag(db: Db, input: FlagInput): Promise<FlagResult> 
 }
 
 /** Calls with their asset, source and outcome, newest first: by made_at, then id. */
-function joinedCalls(db: Db, where: SQL | undefined): Promise<JoinedCall[]> {
-  return db
+function joinedCalls(db: Db, where: SQL | undefined, limit?: number): Promise<JoinedCall[]> {
+  const query = db
     .select({ call, asset, source, outcome })
     .from(call)
     .leftJoin(asset, eq(asset.id, call.assetId))
     .leftJoin(source, eq(source.id, call.sourceId))
     .leftJoin(outcome, eq(outcome.callId, call.id))
     .where(where)
-    .orderBy(desc(call.madeAt), desc(call.id));
+    .orderBy(desc(call.madeAt), desc(call.id))
+    .$dynamic();
+  return limit === undefined ? query : query.limit(limit);
+}
+
+/** Adds the person who made each call, keeping the order. */
+async function withPeople(db: Db, views: CallView[]): Promise<PersonCall[]> {
+  const ids = [...new Set(views.map((v) => v.call.personId))];
+  if (ids.length === 0) return [];
+  const people = await db
+    .select({ id: person.id, slug: person.slug, name: person.name, group: person.group })
+    .from(person)
+    .where(inArray(person.id, ids));
+  const byId = new Map(people.map((p) => [p.id, p]));
+  return views.map((v) => ({ ...v, person: byId.get(v.call.personId)! }));
+}
+
+/**
+ * Each person's first and last portfolio day (the two days `headlineStats` reads), oldest first; a person without
+ * a portfolio has no entry. Loads two rows per person instead of the whole history.
+ */
+async function portfolioEnds(db: Db, personIds: number[]): Promise<Map<number, PortfolioDay[]>> {
+  const out = new Map<number, PortfolioDay[]>();
+  if (personIds.length === 0) return out;
+  const spans = await db
+    .select({ personId: portfolioDaily.personId, first: min(portfolioDaily.date), last: max(portfolioDaily.date) })
+    .from(portfolioDaily)
+    .where(inArray(portfolioDaily.personId, personIds))
+    .groupBy(portfolioDaily.personId);
+  if (spans.length === 0) return out;
+  const dates = [...new Set(spans.flatMap((s) => [s.first!, s.last!]))];
+  const rows = await db
+    .select({
+      personId: portfolioDaily.personId,
+      date: portfolioDaily.date,
+      value: portfolioDaily.value,
+      benchmarkValue: portfolioDaily.benchmarkValue,
+      inverseValue: portfolioDaily.inverseValue,
+    })
+    .from(portfolioDaily)
+    .where(
+      and(
+        inArray(
+          portfolioDaily.personId,
+          spans.map((s) => s.personId),
+        ),
+        inArray(portfolioDaily.date, dates),
+      ),
+    )
+    .orderBy(asc(portfolioDaily.date));
+  for (const s of spans) {
+    const days = rows.filter((r) => r.personId === s.personId && (r.date === s.first || r.date === s.last));
+    out.set(
+      s.personId,
+      days.map((d) => ({ date: d.date, value: d.value, benchmarkValue: d.benchmarkValue, inverseValue: d.inverseValue })),
+    );
+  }
+  return out;
 }
 
 /** Ids of the calls matching `where` that have an open flag. */

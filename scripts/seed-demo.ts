@@ -12,7 +12,7 @@
  */
 import { rmSync } from 'node:fs';
 import { freshFolder } from './demo-guard';
-import { addMonths, format, parseISO } from 'date-fns';
+import { addDays, addMonths, format, parseISO } from 'date-fns';
 import { count, eq } from 'drizzle-orm';
 import { insertCall, updateCall, type NewSource } from '../src/core/calls';
 import type { Direction, NotScorableReason } from '../src/core/types';
@@ -21,6 +21,7 @@ import { asset, assetTicker, call, outcome, person, personStats, portfolioDaily,
 import { Calendar } from '../src/prices/calendar';
 import type { PriceLookup } from '../src/prices/store';
 import { buildPortfolio, type PortfolioResult } from '../src/scoring/portfolio';
+import { wilsonLowerBound } from '../src/scoring/stats';
 import type { Position } from '../src/scoring/threads';
 
 /** The last made-up close: open calls are measured to it. */
@@ -74,15 +75,21 @@ const PEOPLE = {
   dana: { slug: 'dana-demo', name: 'Dana Demo', group: 'tv', role: 'Demo TV host', organization: 'Demo Network' },
   sam: { slug: 'sam-demo', name: 'Sam Demo', group: 'strategist', role: 'Demo chief strategist', organization: 'Demo Bank' },
   riley: { slug: 'riley-demo', name: 'Riley Demo', group: 'tv', role: 'Demo show guest', organization: 'Demo Network' },
+  // The two people who clear the leaderboard minimums: 20+ scored calls over 2+ years, and 20+ resolved claims.
+  morgan: { slug: 'morgan-demo', name: 'Morgan Demo', group: 'tv', role: 'Demo market commentator', organization: 'Demo Network' },
+  casey: { slug: 'casey-demo', name: 'Casey Demo', group: 'ceo', role: 'Demo chief executive', organization: 'Demo Motors' },
 } satisfies Record<string, typeof person.$inferInsert>;
 type PersonKey = keyof typeof PEOPLE;
 
 type DemoCall = {
   key: string;
   person: PersonKey;
-  asset: AssetKey;
+  /** Absent for a CEO's claim. */
+  asset?: AssetKey;
   day: string;
   quote: string;
+  /** A CEO's yes/no claim, resolved by a reviewer after its deadline. */
+  claim?: { text: string; test: string; deadline: string; resolved: boolean };
   direction?: Direction;
   target?: { value: number; deadline: string };
   /** Known when the call is stored (rule 4). */
@@ -147,6 +154,35 @@ const CALLS: DemoCall[] = [
     quote: 'Demo quote: if rates fall, Demo Foods goes higher.',
   },
 ];
+
+/** Morgan flips between bullish and bearish on Demo Motors every six weeks: 21 calls over 840 days, each reversal closing the last. */
+const MORGAN_CALLS: DemoCall[] = Array.from({ length: 21 }, (_, i) => ({
+  key: `morgan${i}`,
+  person: 'morgan',
+  asset: 'motors',
+  day: format(addDays(parseISO('2023-12-04'), i * 42), 'yyyy-MM-dd'),
+  direction: i % 2 === 0 ? 'bullish' : 'bearish',
+  quote: `Demo quote: call ${i + 1} on Demo Motors.`,
+}));
+
+/** Casey's 20 claims, all past their deadline: 14 came true, 6 did not. */
+const CASEY_CLAIMS: DemoCall[] = Array.from({ length: 20 }, (_, i) => {
+  const day = format(addDays(parseISO('2023-11-06'), i * 30), 'yyyy-MM-dd');
+  const deadline = format(addDays(parseISO(day), 200), 'yyyy-MM-dd');
+  return {
+    key: `casey${i}`,
+    person: 'casey',
+    day,
+    quote: `Demo quote: we will hit milestone ${i + 1} within seven months.`,
+    claim: {
+      text: `Demo Motors will hit milestone ${i + 1} within seven months.`,
+      test: `Demo Motors announces milestone ${i + 1} as complete by ${deadline}.`,
+      deadline,
+      resolved: i % 3 !== 2,
+    },
+  };
+});
+CALLS.push(...MORGAN_CALLS, ...CASEY_CLAIMS);
 
 const CORRECTION = {
   call: 'foodsSell',
@@ -230,11 +266,13 @@ async function seed(db: Db) {
     };
     callIds[c.key] = await insertCall(db, {
       personId: personIds[c.person],
-      assetId: assetIds[c.asset],
-      type: c.target ? 'target' : 'stance',
+      assetId: c.asset && assetIds[c.asset],
+      type: c.claim ? 'claim' : c.target ? 'target' : 'stance',
       direction: c.direction,
       targetValue: c.target?.value,
-      deadline: c.target?.deadline,
+      deadline: c.target?.deadline ?? c.claim?.deadline,
+      claimText: c.claim?.text,
+      resolutionTest: c.claim?.test,
       madeAt,
       notScorableReason: c.notScorable,
       source: src,
@@ -267,13 +305,19 @@ async function seed(db: Db) {
 
   // What the scorer would write: outcomes, call statuses, portfolios and stats.
   const outcomes = new Map<string, OutcomeRow>();
-  const positions: Record<PersonKey, (Position & { returnAssetId: number })[]> = { dana: [], sam: [], riley: [] };
+  const positions = Object.fromEntries(Object.keys(PEOPLE).map((k) => [k, []])) as unknown as Record<
+    PersonKey,
+    (Position & { returnAssetId: number })[]
+  >;
   for (const c of CALLS) {
     const callId = callIds[c.key];
     const reason = c.notScorable ?? c.scorerNotScorable;
     let row: OutcomeRow;
     if (reason) {
       row = { callId, rule: 4, verdict: 'not_scorable', notScorableReason: reason };
+    } else if (c.claim) {
+      row = { callId, rule: 3, verdict: c.claim.resolved ? 'right' : 'wrong' };
+      await db.update(call).set({ resolution: c.claim.resolved }).where(eq(call.id, callId));
     } else if (c.reaffirms) {
       row = { ...outcomes.get(c.reaffirms)!, callId };
     } else {
@@ -281,17 +325,31 @@ async function seed(db: Db) {
       if (entry === null) {
         row = { callId, rule: 1, verdict: 'open' }; // no entry yet, so no position either
       } else if (c.target) {
-        const level = px(c.asset, entry);
-        row = { callId, rule: 2, verdict: 'open', entryDate: entry, entryPrice: level, assetReturn: px(c.asset, TODAY) / level - 1 };
+        const level = px(c.asset!, entry);
+        row = { callId, rule: 2, verdict: 'open', entryDate: entry, entryPrice: level, assetReturn: px(c.asset!, TODAY) / level - 1 };
         const side = c.target.value > level ? 1 : -1;
         positions[c.person].push({ callId, side, entryDate: entry, exitDate: null, exitReason: null, returnAssetId: assetIds.spy });
       } else {
         const side = c.direction === 'bearish' ? -1 : 1;
         const anniversary = format(addMonths(parseISO(entry), 12), 'yyyy-MM-dd');
-        const exit = anniversary <= TODAY ? cal.lastTradingDayOnOrBefore(anniversary)! : null;
-        row = stanceOutcome(callId, c.asset, side, entry, exit, px);
-        const exitReason = exit === null ? null : 'window';
-        positions[c.person].push({ callId, side, entryDate: entry, exitDate: exit, exitReason, returnAssetId: assetIds[c.asset] });
+        const windowEnd = anniversary <= TODAY ? cal.lastTradingDayOnOrBefore(anniversary)! : null;
+        // The same person's next opposite call on the asset closes this one, if it comes before the window ends.
+        const flip = CALLS.find(
+          (n) =>
+            n.person === c.person &&
+            n.asset === c.asset &&
+            n.day > c.day &&
+            (n.direction === 'bullish' || n.direction === 'bearish') &&
+            n.direction !== c.direction &&
+            !n.notScorable &&
+            !n.scorerNotScorable,
+        );
+        const reversal = flip ? cal.firstTradingDayAfter(flip.day) : null;
+        const byReversal = reversal !== null && (windowEnd === null || reversal < windowEnd);
+        const exit = byReversal ? reversal : windowEnd;
+        row = stanceOutcome(callId, c.asset!, side, entry, exit, px);
+        const exitReason = exit === null ? null : byReversal ? 'reversal' : 'window';
+        positions[c.person].push({ callId, side, entryDate: entry, exitDate: exit, exitReason, returnAssetId: assetIds[c.asset!] });
       }
     }
     outcomes.set(c.key, row);
@@ -311,7 +369,7 @@ async function seed(db: Db) {
 
   console.log(
     `Demo data loaded (made up, for dev and tests only): ${CALLS.length} calls by ${Object.keys(PEOPLE).length} demo ` +
-      `people. Open /people/${PEOPLE.dana.slug}, /people/${PEOPLE.sam.slug} or /people/${PEOPLE.riley.slug}.`,
+      `people. Open /people/${PEOPLE.dana.slug}, /people/${PEOPLE.morgan.slug} or /leaderboards/overall.`,
   );
 }
 
@@ -364,9 +422,13 @@ function stats(
   const closed = counted.filter((c) => ['right', 'wrong'].includes(outcomes.get(c.key)!.verdict));
   const right = closed.filter((c) => outcomes.get(c.key)!.verdict === 'right').length;
   const made = counted.map((c) => Date.parse(c.day)).sort((a, b) => a - b);
+  const claims = closed.filter((c) => c.claim);
+  const claimsRight = claims.filter((c) => c.claim!.resolved).length;
+  const spanDays = made.length > 1 ? Math.round((made[made.length - 1] - made[0]) / 86_400_000) : 0;
+  const group = PEOPLE[key].group;
   return {
     personId,
-    group: PEOPLE[key].group,
+    group,
     cagr: portfolio?.cagr ?? null,
     benchmarkCagr: portfolio?.benchmarkCagr ?? null,
     gap: portfolio?.gap ?? null,
@@ -376,8 +438,11 @@ function stats(
     scorableCalls: counted.length,
     allCalls: mine.length,
     scorableShare: mine.length > 0 ? counted.length / mine.length : null,
-    spanDays: made.length > 0 ? Math.round((made[made.length - 1] - made[0]) / 86_400_000) : null,
-    eligible: false, // a handful of demo calls is far from the 20-call, 2-year minimum
+    resolvedClaims: claims.length,
+    claimWilson: wilsonLowerBound(claimsRight, claims.length),
+    spanDays,
+    // The leaderboard minimums (spec 4.5): Dana, Sam and Riley have a handful of calls, far under 20.
+    eligible: group === 'ceo' ? claims.length >= 20 : counted.length >= 20 && spanDays >= 730,
   };
 }
 

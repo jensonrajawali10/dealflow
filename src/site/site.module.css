@@ -619,3 +619,215 @@
   opacity: 0.6;
   cursor: progress;
 }
+
+/* Site navigation: outside every page's `main`, so it takes its colors from the page behind it */
+
+.siteNav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1.5rem;
+  width: 100%;
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  font-size: 0.95rem;
+}
+
+.siteNav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  list-style: none;
+}
+
+.siteNav a {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+}
+
+.siteNav a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.siteName {
+  font-weight: 700;
+  text-decoration: none;
+}
+
+/* Home */
+
+.lede {
+  margin-top: 0.75rem;
+  max-width: 38rem;
+}
+
+.linkList {
+  display: grid;
+  gap: 0.375rem;
+  padding-left: 1.25rem;
+}
+
+/* Boards */
+
+.boardNav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem 1rem;
+  margin-top: 1rem;
+  list-style: none;
+}
+
+.boardNav a[aria-current='page'] {
+  color: var(--ink);
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.ranking {
+  list-style: none;
+  margin-top: 1.5rem;
+}
+
+.boardRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 1rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.rank {
+  flex: none;
+  min-width: 1.75rem;
+  padding-top: 0.25rem;
+  font-size: 1.25rem;
+  font-weight: 650;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.boardBody {
+  min-width: 0;
+}
+
+.boardRow .boardName {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.boardFigure {
+  margin-top: 0.375rem;
+}
+
+.boardFigure strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.boardMore {
+  margin-top: 0.25rem;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+/* Compare */
+
+.picker {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+}
+
+.picker label {
+  display: grid;
+  gap: 0.25rem;
+  font-weight: 600;
+}
+
+.picker select {
+  max-width: 100%;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--muted);
+  border-radius: 0.375rem;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 400;
+}
+
+.compareTable {
+  width: 100%;
+  margin-top: 1.5rem;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 0.95rem;
+}
+
+.compareTable th,
+.compareTable td {
+  padding: 0.5rem 0.5rem 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  font-variant-numeric: tabular-nums;
+}
+
+.compareTable th[scope='row'] {
+  width: 34%;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.compareTable thead th {
+  font-weight: 650;
+}
+
+.alert {
+  margin-top: 1.25rem;
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+  background: var(--review-bg);
+  color: var(--review);
+  font-weight: 600;
+}
+
+/* Call entries that name who made them (asset page, home) */
+
+.card .cardTitle {
+  margin: 0;
+}
+
+/* Methodology */
+
+.prose {
+  max-width: 38rem;
+}
+
+.prose p,
+.prose ul,
+.prose ol {
+  margin-top: 0.75rem;
+}
+
+.prose ul,
+.prose ol {
+  display: grid;
+  gap: 0.375rem;
+  padding-left: 1.25rem;
+}
+
+.example {
+  margin-top: 0.75rem;
+  padding: 0.875rem 1.125rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--tint);
+}
+
+.example p:first-child {
+  margin-top: 0;
+}

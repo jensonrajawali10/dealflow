@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { connection } from 'next/server';
 import { cache } from 'react';
@@ -83,7 +84,9 @@ function Thread({ thread }: { thread: ThreadView }) {
   const id = `thread-${thread.asset?.id ?? 'claims'}`;
   return (
     <section aria-labelledby={id} className={styles.thread}>
-      <h3 id={id}>{thread.asset ? assetTitle(thread.asset) : 'Claims'}</h3>
+      <h3 id={id}>
+        {thread.asset ? <Link href={`/assets/${thread.asset.id}`}>{assetTitle(thread.asset)}</Link> : 'Claims'}
+      </h3>
       {thread.asset && <ThreadChart asset={thread.asset} prices={thread.prices} calls={thread.calls} />}
       <ol className={styles.cards}>
         {thread.calls.map((view) => (

@@ -1,69 +1,61 @@
-import Image from "next/image";
-import styles from "./page.module.css";
+import Link from 'next/link';
+import { connection } from 'next/server';
+import { PersonCallRow } from '@/site/components/PersonCalls';
+import { siteDb } from '@/site/db';
+import { boardText } from '@/site/display';
+import { BOARDS, getLatestCalls } from '@/site/queries';
+import styles from '@/site/site.module.css';
 
-export default function Home() {
+const LATEST = 6;
+
+export default async function Home() {
+  await connection(); // reads the database on every request (ruling R10a)
+  const latest = await getLatestCalls(siteDb(), LATEST);
+
   return (
-    <div className={styles.page}>
-      <main className={styles.main}>
-        <Image
-          className={styles.logo}
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className={styles.intro}>
-          <h1>
-            To get started, edit the{" "}
-            <code className={styles.code}>page.tsx</code> file.
-          </h1>
-          <p>
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className={styles.ctas}>
-          <a
-            className={styles.primary}
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className={styles.logo}
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className={styles.secondary}
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+    <main className={styles.page}>
+      <h1 className={styles.title}>Receipts</h1>
+      <p className={styles.lede}>
+        Receipts scores the market calls of TV pundits, bank strategists, CEOs and members of Congress, back to 2012.
+        Every score links to the exact quote and an archived copy of where it was said. The headline number is what you
+        would have earned by following someone’s calls, compared with the S&amp;P 500.
+      </p>
+
+      <section aria-labelledby="boards">
+        <h2 id="boards">Leaderboards</h2>
+        <ul className={styles.linkList}>
+          {BOARDS.map((board) => (
+            <li key={board}>
+              <Link href={`/leaderboards/${board}`}>{boardText(board)}</Link>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section aria-labelledby="more">
+        <h2 id="more">More</h2>
+        <ul className={styles.linkList}>
+          <li>
+            <Link href="/compare">Compare two people</Link>
+          </li>
+          <li>
+            <Link href="/methodology">How the scores work</Link>
+          </li>
+        </ul>
+      </section>
+
+      <section aria-labelledby="latest">
+        <h2 id="latest">Latest calls</h2>
+        {latest.length === 0 ? (
+          <p className={styles.muted}>No calls have been added yet.</p>
+        ) : (
+          <ol className={styles.rows}>
+            {latest.map((view) => (
+              <PersonCallRow key={view.call.id} view={view} />
+            ))}
+          </ol>
+        )}
+      </section>
+    </main>
   );
 }

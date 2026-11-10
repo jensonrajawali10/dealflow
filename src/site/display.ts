@@ -1,7 +1,7 @@
 import type { CallType, Direction, Group, NotScorableReason } from '../core/types';
 import { nyDate } from '../prices/calendar';
 import type { PortfolioDay } from '../scoring/portfolio';
-import type { PersonStatsView, VerdictView } from './queries';
+import type { Board, PersonStatsView, VerdictView } from './queries';
 
 // How the site words and formats what the queries return: verdict copy, numbers, dates and the headline-stats rule.
 
@@ -110,6 +110,29 @@ export function reasonText(reason: NotScorableReason): string {
 
 export function groupText(group: Group): string {
   return GROUP_TEXT[group] ?? group;
+}
+
+const BOARD_TEXT: Record<Board, string> = {
+  overall: 'Overall',
+  tv: 'TV pundits',
+  strategist: 'Strategists',
+  congress: 'Congress',
+  ceo: 'CEOs',
+};
+
+/** A board's name, as its heading and links word it. */
+export function boardText(board: Board): string {
+  return BOARD_TEXT[board];
+}
+
+/**
+ * The hit rate with its count: "60.0% (12 of 20 closed calls)", or with `noun: 'resolved claims'` for CEOs.
+ * "No closed calls yet" until one has closed.
+ */
+export function hitRateText(stats: PersonStatsView, noun = 'closed calls'): string {
+  if (stats.hitRate === null) return `No ${noun} yet`;
+  const of = noun === 'resolved claims' ? stats.resolvedClaims : stats.closedScored;
+  return `${formatPercent(stats.hitRate, { signed: false })} (${Math.round(stats.hitRate * stats.closedScored)} of ${of} ${noun})`;
 }
 
 export function changeFieldText(field: string): string {
