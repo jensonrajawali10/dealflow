@@ -24,9 +24,16 @@ const ConfigSchema = z.object({
   ),
 });
 
+export type AssetConfig = z.infer<typeof ConfigSchema>['assets'][number];
+
+/** The assets listed in config/assets.yaml, checked. */
+export function readAssetsConfig(path = 'config/assets.yaml'): AssetConfig[] {
+  return ConfigSchema.parse(parse(readFileSync(path, 'utf8'))).assets;
+}
+
 /** Upserts config/assets.yaml by slug, links return proxies, and gives each ETF its asset_ticker row. */
 export async function syncAssetsConfig(db: Db, path = 'config/assets.yaml'): Promise<void> {
-  const { assets } = ConfigSchema.parse(parse(readFileSync(path, 'utf8')));
+  const assets = readAssetsConfig(path);
   const idBySlug = new Map<string, number>();
   for (const a of assets) {
     const values = {
