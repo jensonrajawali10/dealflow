@@ -133,3 +133,24 @@ it('RequestBudget counts requests and tokens and is exhausted at the cap', () =>
   expect(budget.tokens).toEqual({ input: 150, output: 15 });
   expect(budget.exhausted).toBe(true);
 });
+
+it('sends page images as image_url parts after the text, and leaves the body alone without images', async () => {
+  const { sent, fetchImpl } = scripted(ok('{"calls":[]}'));
+  const model = openAiCompatibleModel(CONFIG, { fetchImpl, env: ENV, sleep: async () => {} });
+  const images = ['data:image/png;base64,AAAA', 'data:image/png;base64,BBBB'];
+  await model.extract({ ...REQUEST, images });
+  await model.extract({ ...REQUEST, images: [] });
+  await model.extract(REQUEST);
+
+  expect(JSON.parse(String(sent[0].init.body)).messages[1]).toEqual({
+    role: 'user',
+    content: [
+      { type: 'text', text: 'Read this.' },
+      { type: 'image_url', image_url: { url: images[0] } },
+      { type: 'image_url', image_url: { url: images[1] } },
+    ],
+  });
+  // no images (left out or empty): the same body, byte for byte
+  expect(sent[1].init.body).toBe(sent[2].init.body);
+  expect(JSON.parse(String(sent[2].init.body)).messages[1]).toEqual({ role: 'user', content: 'Read this.' });
+});

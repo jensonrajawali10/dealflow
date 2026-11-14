@@ -11,4 +11,5 @@ export const MODELS = {
   perFeed: {}, // feed → the same shape as `default`, to override it for one feed
   requestsPerJob: 400, // a job stops, saves its place and resumes the next day (free-tier daily limits)
   maxPageChars: 40_000, // text sent to the model per page
+  scannedPagesPerRequest: 4, // page images of a scanned filing sent in one model request
 } as const;

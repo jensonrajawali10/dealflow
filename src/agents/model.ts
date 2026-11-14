@@ -1,9 +1,13 @@
-/** What the collectors need from a language model: one page of text in, structured JSON out. */
+/**
+ * What the collectors need from a language model: one page of text in, structured JSON out. `images` are page images
+ * (PNG data URLs) the model reads along with the text, for a scanned filing.
+ */
 export interface ExtractionModel {
   extract(req: {
     system: string;
     user: string;
     schema: object;
+    images?: string[];
   }): Promise<{ json: unknown; usage: { inputTokens: number; outputTokens: number } }>;
 }
 
@@ -68,7 +72,7 @@ export function openAiCompatibleModel(config: ModelConfig, deps: ModelDeps = {})
         temperature: 0,
         messages: [
           { role: 'system', content: req.system },
-          { role: 'user', content: req.user },
+          { role: 'user', content: userContent(req) },
         ],
         response_format: { type: 'json_schema', json_schema: { name: SCHEMA_NAME, schema: req.schema, strict: true } },
       });
@@ -110,6 +114,15 @@ export function openAiCompatibleModel(config: ModelConfig, deps: ModelDeps = {})
       throw new Error(`${where} request failed: ${lastError}`);
     },
   };
+}
+
+/** The user message: plain text, or the text followed by one image part per page image. */
+function userContent(req: { user: string; images?: string[] }) {
+  if (!req.images?.length) return req.user;
+  return [
+    { type: 'text', text: req.user },
+    ...req.images.map((url) => ({ type: 'image_url', image_url: { url } })),
+  ];
 }
 
 function parseAnswer(raw: string, where: string) {
