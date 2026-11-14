@@ -357,6 +357,40 @@ describe('publishDraft', () => {
     expect(statuses.map((s) => s.status)).toEqual(['pending', 'rejected', 'auto_rejected', 'discarded', 'published', 'pending', 'pending']);
   });
 
+  it('carries deadlineMoved into the call; a claim that moved the deadline marks the earlier claim on its topic false', async () => {
+    const { db, p } = await setup();
+    const claim = (over: Partial<NewDraft> = {}) =>
+      stanceDraft(p.id, undefined, {
+        type: 'claim',
+        direction: undefined,
+        claimText: 'We will deliver 2 million cars',
+        resolutionTest: 'Reported deliveries are at least 2 million',
+        claimTopic: 'deliveries',
+        deadline: '2025-12-31',
+        ...over,
+      });
+    const first = await publishDraft(db, await insertDraft(db, claim()), PEOPLE);
+    const later = await publishDraft(
+      db,
+      await insertDraft(db, claim({ madeAt: at(24 * 200), deadline: '2026-12-31', deadlineMoved: true })),
+      PEOPLE,
+    );
+
+    expect((await callsOf(db)).map((c) => [c.id, c.deadlineMoved, c.resolution, c.previousCallId])).toEqual([
+      [first.callId, false, false, null],
+      [later.callId, true, null, first.callId],
+    ]);
+    const log = await db.select().from(changeLog);
+    expect(log).toHaveLength(1);
+    expect(log[0]).toMatchObject({
+      callId: first.callId,
+      field: 'resolution',
+      oldValue: null,
+      newValue: 'false',
+      reason: 'Deadline moved by a later statement',
+    });
+  });
+
   it('a failure after the call insert rolls everything back (draft still pending, no call)', async () => {
     const { db, p, aapl } = await setup();
     const id = await insertDraft(db, stanceDraft(p.id, aapl.id));

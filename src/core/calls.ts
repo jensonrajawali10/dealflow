@@ -25,6 +25,8 @@ export type NewCall = {
   owner?: TradeOwner;
   amountRange?: string;
   claimTopic?: string;
+  /** Claims: whether the promise was kept. Left out while nobody has resolved the claim. */
+  resolution?: boolean;
   source: NewSource;
 };
 
@@ -63,6 +65,7 @@ const CALL_COLUMNS = {
   owner: call.owner,
   amountRange: call.amountRange,
   claimTopic: call.claimTopic,
+  resolution: call.resolution,
 } satisfies Record<CallField, AnyPgColumn>;
 const CALL_FIELDS = Object.keys(CALL_COLUMNS) as CallField[];
 
@@ -83,10 +86,12 @@ const REQUIRED_BY_TYPE: Record<CallType, CallField[]> = {
   target: ['targetValue', 'deadline'],
   claim: ['claimText', 'resolutionTest', 'deadline'],
 };
-/** Call types threaded per person and asset. Claims thread by topic, which comes with Plan 3. */
-const THREADED_TYPES: readonly CallType[] = ['stance', 'trade', 'target'];
+/** Call types threaded per person and asset. A claim threads per person and claim topic instead. */
+const ASSET_THREADED_TYPES: readonly CallType[] = ['stance', 'trade', 'target'];
 /** Fields that decide a call's thread and its place in it. */
-const THREAD_FIELDS: readonly CallField[] = ['personId', 'assetId', 'type', 'madeAt'];
+const THREAD_FIELDS: readonly CallField[] = ['personId', 'assetId', 'type', 'madeAt', 'claimTopic'];
+/** The change-log reason when a later statement on the same topic gives a new date for a promise. */
+const DEADLINE_MOVED_REASON = 'Deadline moved by a later statement';
 export const MAX_EXCERPT_SENTENCES = 2;
 /** Advisory lock that serializes call writes, so a thread is created once and previous-call links stay consistent. */
 const CALL_WRITES_LOCK = 7_301_001;
@@ -141,10 +146,12 @@ function endsAbbreviation(text: string, index: number): boolean {
 
 /**
  * Validates a call and stores it with its source in one transaction; returns the call id. Stance, trade and
- * target calls join the thread of their person and asset (created on first use). A thread's calls are in
- * (made_at, id) order, the order scoring uses, and each links to the call just before it, so calls made at the
- * same moment chain by id (ruling R9e). A call that arrives late also becomes the previous call of the call just
- * after it. Throws on invalid input and writes nothing. Inside a caller's transaction it is one step of it.
+ * target calls join the thread of their person and asset, and a claim with a topic joins the thread of its person
+ * and topic (threads are created on first use). A thread's calls are in (made_at, id) order, the order scoring
+ * uses, and each links to the call just before it, so calls made at the same moment chain by id (ruling R9e). A
+ * call that arrives late also becomes the previous call of the call just after it. A claim in a thread follows
+ * the deadline rule (see applyDeadlineRule) in the same transaction. Throws on invalid input and writes nothing.
+ * Inside a caller's transaction it is one step of it.
  */
 export async function insertCall(db: Db | Conn, c: NewCall): Promise<number> {
   const { source: newSource, ...fields } = c;
@@ -162,7 +169,10 @@ export async function insertCall(db: Db | Conn, c: NewCall): Promise<number> {
       .insert(call)
       .values({ ...fields, sourceId, threadId, previousCallId })
       .returning({ id: call.id });
-    if (threadId !== null) await relinkCallAfter(tx, threadId, fields.madeAt, id);
+    if (threadId !== null) {
+      await relinkCallAfter(tx, threadId, fields.madeAt, id);
+      if (fields.type === 'claim') await applyDeadlineRule(tx, threadId, { ...fields, id }, previousCallId);
+    }
     return id;
   });
 }
@@ -171,9 +181,9 @@ export async function insertCall(db: Db | Conn, c: NewCall): Promise<number> {
  * Corrects a published call and writes one public change_log row per changed field, with the reason. Fields the
  * patch leaves out or sets to undefined stay as they are; null clears a field (logged with new_value null). A
  * `source` in the patch is written into the call's source row (a new URL counts as unchecked) and logs each
- * changed source field as `source.<column>`. A new person, asset, type or date moves the call to its place in its
- * thread. The result is validated like insertCall, so clearing a required field fails; nothing is written on
- * failure.
+ * changed source field as `source.<column>`. A new person, asset, type, date or claim topic moves the call to its
+ * place in its thread; the deadline rule is not applied again, because a reviewer made the change. The result is
+ * validated like insertCall, so clearing a required field fails; nothing is written on failure.
  */
 export async function updateCall(db: Db | Conn, callId: number, patch: CallPatch, reason: string): Promise<void> {
   if (isBlank(reason)) throw new Error('updateCall needs a reason; it is shown in the public change log');
@@ -211,7 +221,7 @@ export async function updateCall(db: Db | Conn, callId: number, patch: CallPatch
  * at the same moment, the higher id counts as later.
  */
 export async function findPreviousCall(db: Db | Conn, personId: number, assetId: number, before: Date): Promise<number | null> {
-  const threadId = await findThread(db, personId, assetId);
+  const threadId = await findThread(db, personId, { assetId, topic: null });
   return threadId === null ? null : lastCallWhere(db, threadId, lt(call.madeAt, before));
 }
 
@@ -277,24 +287,44 @@ async function assertExternalIdFree(tx: Conn, externalId: string | null | undefi
   if (taken) throw new Error(`externalId "${externalId}" is already used by call ${taken.id}`);
 }
 
-async function findThread(db: Conn, personId: number, assetId: number): Promise<number | null> {
+/** What a person's thread is about: an asset, or the topic of a claim. */
+type ThreadKey = { assetId: number; topic: null } | { assetId: null; topic: string };
+
+/** The key of the thread a call belongs in, or null: a claim needs a topic, any other call an asset. */
+function threadKey(c: ValidFields): ThreadKey | null {
+  if (c.type === 'claim') return typeof c.claimTopic === 'string' && !isBlank(c.claimTopic) ? { assetId: null, topic: c.claimTopic } : null;
+  if (typeof c.assetId === 'number' && ASSET_THREADED_TYPES.includes(c.type)) return { assetId: c.assetId, topic: null };
+  return null;
+}
+
+async function findThread(db: Conn, personId: number, key: ThreadKey): Promise<number | null> {
   const [row] = await db
     .select({ id: thread.id })
     .from(thread)
-    .where(and(eq(thread.personId, personId), eq(thread.assetId, assetId), isNull(thread.topic)))
+    .where(
+      and(
+        eq(thread.personId, personId),
+        key.assetId === null ? isNull(thread.assetId) : eq(thread.assetId, key.assetId),
+        key.topic === null ? isNull(thread.topic) : eq(thread.topic, key.topic),
+      ),
+    )
     .orderBy(asc(thread.id))
     .limit(1);
   return row?.id ?? null;
 }
 
-/** The person and asset thread of a stance, trade or target call, created on first use; null for other calls. */
+/**
+ * The thread a call belongs in, created on first use: person and asset for a stance, trade or target call, person
+ * and topic for a claim. Null for a call that has neither.
+ */
 async function threadFor(tx: Conn, c: ValidFields): Promise<number | null> {
-  if (typeof c.assetId !== 'number' || !THREADED_TYPES.includes(c.type)) return null;
-  const found = await findThread(tx, c.personId, c.assetId);
+  const key = threadKey(c);
+  if (key === null) return null;
+  const found = await findThread(tx, c.personId, key);
   if (found !== null) return found;
   const [created] = await tx
     .insert(thread)
-    .values({ personId: c.personId, assetId: c.assetId })
+    .values({ personId: c.personId, ...key })
     .returning({ id: thread.id });
   return created.id;
 }
@@ -314,25 +344,60 @@ async function lastCallWhere(db: Conn, threadId: number, where: SQL | undefined)
   return row?.id ?? null;
 }
 
+/** The call just after the place (madeAt, id) in a thread, if there is one. */
+async function callAfter(
+  db: Conn,
+  threadId: number,
+  madeAt: Date,
+  id: number,
+): Promise<{ id: number; madeAt: Date; deadlineMoved: boolean } | undefined> {
+  const [next] = await db
+    .select({ id: call.id, madeAt: call.madeAt, deadlineMoved: call.deadlineMoved })
+    .from(call)
+    .where(and(eq(call.threadId, threadId), isAfter(madeAt, id)))
+    .orderBy(asc(call.madeAt), asc(call.id))
+    .limit(1);
+  return next;
+}
+
 /**
  * Re-links the call just after the place (madeAt, id) in a thread to the call now just before it. When a call
  * arrives at, or leaves, a place, that is the only other call whose previous call changes.
  */
 async function relinkCallAfter(tx: Conn, threadId: number, madeAt: Date, id: number): Promise<void> {
-  const [next] = await tx
-    .select({ id: call.id, madeAt: call.madeAt })
-    .from(call)
-    .where(and(eq(call.threadId, threadId), isAfter(madeAt, id)))
-    .orderBy(asc(call.madeAt), asc(call.id))
-    .limit(1);
+  const next = await callAfter(tx, threadId, madeAt, id);
   if (!next) return;
   const previousCallId = await lastCallWhere(tx, threadId, isBefore(next.madeAt, next.id));
   await tx.update(call).set({ previousCallId }).where(eq(call.id, next.id));
 }
 
 /**
- * Puts a call whose person, asset, type or date changed (already saved) in its place, and re-links the calls just
- * after its old and its new place.
+ * The deadline rule, for a claim just stored in a topic thread. A statement that gives a new date for a promise
+ * means the promise before it was not kept, so:
+ * - a new claim that moved the deadline resolves the claim just before it as false;
+ * - a new claim whose next claim moved the deadline is itself resolved as false (claims can arrive newest first).
+ * A claim that already has a resolution keeps it. Each resolution set here goes through updateCall, so it is in the
+ * public change log.
+ */
+async function applyDeadlineRule(
+  tx: Conn,
+  threadId: number,
+  c: Pick<ValidFields, 'madeAt' | 'deadlineMoved' | 'resolution'> & { id: number },
+  previousCallId: number | null,
+): Promise<void> {
+  if (c.deadlineMoved === true && previousCallId !== null) {
+    const [previous] = await tx.select({ resolution: call.resolution }).from(call).where(eq(call.id, previousCallId));
+    if (previous.resolution === null) await updateCall(tx, previousCallId, { resolution: false }, DEADLINE_MOVED_REASON);
+  }
+  if (typeof c.resolution !== 'boolean') {
+    const next = await callAfter(tx, threadId, c.madeAt, c.id);
+    if (next?.deadlineMoved) await updateCall(tx, c.id, { resolution: false }, DEADLINE_MOVED_REASON);
+  }
+}
+
+/**
+ * Puts a call whose person, asset, type, date or claim topic changed (already saved) in its place, and re-links the
+ * calls just after its old and its new place.
  */
 async function moveInThread(tx: Conn, was: CallRow, now: ValidFields): Promise<void> {
   const threadId = await threadFor(tx, now);

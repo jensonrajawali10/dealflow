@@ -43,6 +43,14 @@ export function lastDayOfMonth(year: number, month: number): string {
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
+/** The four calendar quarters of a year, both days inclusive. */
+export function quarterPeriods(year: number): { from: string; to: string }[] {
+  return [1, 4, 7, 10].map((month) => ({
+    from: `${year}-${String(month).padStart(2, '0')}-01`,
+    to: lastDayOfMonth(year, month + 2),
+  }));
+}
+
 /** The twelve calendar months of a year, both days inclusive. */
 export function monthPeriods(year: number): { from: string; to: string }[] {
   return Array.from({ length: 12 }, (_, i) => ({

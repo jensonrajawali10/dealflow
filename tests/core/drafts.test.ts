@@ -65,6 +65,7 @@ it('stores a trade draft with its source and what the row said, and no call', as
       deadline: null,
       claimText: null,
       resolutionTest: null,
+      deadlineMoved: false,
       sourceId: saved.id,
       previousCallId: null,
       confidence: 'low',
@@ -142,10 +143,35 @@ it('needs a source link, and refuses call fields the draft table has no column f
     'A draft needs the URL of its source',
   );
   await expect(
-    insertDraft(db, tradeDraft(member.id, msft.id, { deadlineMoved: true })),
-  ).rejects.toThrow("A draft can't hold deadlineMoved");
+    insertDraft(db, tradeDraft(member.id, msft.id, { resolution: false })),
+  ).rejects.toThrow("A draft can't hold resolution");
   expect(await db.select().from(draft)).toEqual([]);
   expect(await db.select().from(source)).toEqual([]);
+});
+
+it('stores whether a claim moved a deadline; a draft that does not say is stored as not moved', async () => {
+  const { db, member } = await setup();
+  const claim = (over: Partial<NewDraft>): NewDraft => ({
+    feed: 'ceo',
+    kind: 'call',
+    sourceUrl: 'https://example.com/earnings-call',
+    confidence: 'high',
+    personId: member.id,
+    type: 'claim',
+    claimText: 'The robotaxi service opens to the public.',
+    claimTopic: 'robotaxi launch',
+    deadline: '2021-12-31',
+    ...over,
+  });
+  const moved = await insertDraft(db, claim({ deadlineMoved: true }));
+  const stated = await insertDraft(db, claim({ deadlineMoved: false }));
+  const silent = await insertDraft(db, claim({}));
+  const rows = await db.select({ id: draft.id, deadlineMoved: draft.deadlineMoved }).from(draft).orderBy(draft.id);
+  expect(rows).toEqual([
+    { id: moved, deadlineMoved: true },
+    { id: stated, deadlineMoved: false },
+    { id: silent, deadlineMoved: false },
+  ]);
 });
 
 it('a draft row stored without a kind or status is a pending call draft', async () => {

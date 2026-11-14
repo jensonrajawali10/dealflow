@@ -25,8 +25,8 @@ export type NewDraft = Partial<Omit<NewCall, 'source'>> & {
   fetchedTextSnippet?: string;
 };
 
-/** Call fields the draft table has no column for yet. */
-const NOT_STORED = ['deadlineMoved'] as const satisfies readonly (keyof NewCall)[];
+/** Call fields the draft table has no column for: a claim is resolved after it is published, never as a draft. */
+const NOT_STORED = ['resolution'] as const satisfies readonly (keyof NewCall)[];
 
 /**
  * Stores a draft and its source row in one transaction; returns the draft id. A draft never creates a call.
@@ -66,6 +66,7 @@ export async function insertDraft(db: Db | Conn, d: NewDraft): Promise<number> {
         deadline: d.deadline,
         claimText: d.claimText,
         resolutionTest: d.resolutionTest,
+        deadlineMoved: d.deadlineMoved,
         sourceId,
         confidence: d.confidence,
         agentNotes: d.agentNotes,

@@ -1,0 +1,1 @@
+ALTER TABLE "draft" ADD COLUMN "deadline_moved" boolean DEFAULT false NOT NULL;

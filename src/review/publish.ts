@@ -104,6 +104,7 @@ function callFields(row: DraftRow): Partial<Omit<NewCall, 'source'>> {
     deadline: orUndefined(row.deadline),
     claimText: orUndefined(row.claimText),
     resolutionTest: orUndefined(row.resolutionTest),
+    deadlineMoved: row.deadlineMoved,
     notScorableReason: orUndefined(row.notScorableReason),
     externalId: orUndefined(row.externalId),
     owner: orUndefined(row.owner),

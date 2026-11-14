@@ -223,6 +223,7 @@ export const draft = pgTable('draft', {
   deadline: day('deadline'),
   claimText: text('claim_text'),
   resolutionTest: text('resolution_test'),
+  deadlineMoved: boolean('deadline_moved').notNull().default(false), // claims: the statement gives a new date for an earlier promise
   sourceId: integer('source_id').references(() => source.id),
   previousCallId: integer('previous_call_id'),
   confidence: text('confidence').$type<Confidence>(),
