@@ -81,6 +81,14 @@ test('approving a sampled draft publishes it and it appears on the person page',
   await expect(main.getByLabel('Person ID')).toHaveValue(/^\d+$/);
   await expect(main.getByText('Now: Quinn Demo')).toBeVisible();
 
+  // The moved-deadline box belongs to claims: it shows only while the type is claim.
+  const movedBox = main.getByLabel('This statement moves the deadline of an earlier promise');
+  await expect(movedBox).toHaveCount(0);
+  await main.getByLabel('Type', { exact: true }).selectOption('claim');
+  await expect(movedBox).not.toBeChecked();
+  await main.getByLabel('Type', { exact: true }).selectOption('stance');
+  await expect(movedBox).toHaveCount(0);
+
   await main.getByLabel('Note (optional)').fill('Checked the clip.');
   await main.getByRole('button', { name: 'Approve' }).click();
   // The next draft of the same job opens.

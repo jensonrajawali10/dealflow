@@ -168,12 +168,43 @@ describe('reviewDraft', () => {
       [target, { targetValue: 260 }],
       [target, { deadline: '2026-06-30' }],
       [claim, { resolutionTest: 'X has shipped to customers by the deadline' }],
+      [claim, { deadlineMoved: true }], // it decides how the earlier claims on the topic are resolved
     ];
     for (const [over, patch] of cases) {
       const id = await waiting(c, over);
       await review(c, id, 'fix', patch);
       expect(await draftOf(c, id), JSON.stringify(patch)).toMatchObject({ status: 'published', wrong: true });
     }
+  });
+
+  it('a reviewer can set and clear deadlineMoved: it is stored, logged, published and counted as a scored change', async () => {
+    const c = await setup();
+    const claim = {
+      type: 'claim',
+      assetId: undefined,
+      direction: undefined,
+      claimText: 'X ships',
+      resolutionTest: 'X is shipping by the deadline',
+      claimTopic: 'x launch',
+    } as const;
+    const earlier = await waiting(c, { ...claim, deadline: '2025-12-31' });
+    await review(c, earlier, 'approve');
+    const later = await waiting(c, { ...claim, deadline: '2026-12-31', madeAt: new Date('2025-09-01T16:00:00Z') });
+
+    await review(c, later, 'fix', { deadlineMoved: true });
+
+    expect(await draftOf(c, later)).toMatchObject({ status: 'published', deadlineMoved: true, wrong: true });
+    expect((await logOf(c, later))[0].changedFields).toEqual({ deadlineMoved: { from: false, to: true } });
+    const published = await c.db.select().from(call).orderBy(asc(call.id));
+    expect(published.map((p) => [p.deadlineMoved, p.resolution])).toEqual([
+      [false, false], // the earlier claim on the topic is marked false by the deadline rule
+      [true, null],
+    ]);
+
+    const flagged = await waiting(c, { ...claim, claimTopic: 'y launch', deadline: '2026-12-31', deadlineMoved: true });
+    await review(c, flagged, 'fix', { deadlineMoved: false });
+    expect(await draftOf(c, flagged)).toMatchObject({ status: 'published', deadlineMoved: false, wrong: true });
+    expect((await c.db.select().from(call).orderBy(asc(call.id)))[2].deadlineMoved).toBe(false);
   });
 
   it('a fix to a field that is not scored (confidence, source links) is wrong = false', async () => {

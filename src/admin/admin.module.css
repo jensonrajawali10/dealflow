@@ -53,6 +53,14 @@
   font: inherit;
 }
 
+/* A checkbox with its label beside it. */
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 600;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;

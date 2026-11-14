@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FORM_FIELDS, optionsWith, parsePatch, type FormValues } from '../../src/admin/review-form';
+import { FORM_FIELDS, optionsWith, parsePatch, readValues, valuesOf, type FormValues } from '../../src/admin/review-form';
 
 const blankForm = (over: Partial<FormValues> = {}): FormValues =>
   ({ ...Object.fromEntries(FORM_FIELDS.map((k) => [k, ''])), url: 'https://example.com/a', ...over }) as FormValues;
@@ -32,6 +32,7 @@ describe('parsePatch', () => {
         claimText: null,
         resolutionTest: null,
         claimTopic: null,
+        deadlineMoved: false,
         notScorableReason: null,
         confidence: 'low',
         source: {
@@ -43,6 +44,25 @@ describe('parsePatch', () => {
         },
       },
     });
+  });
+
+  it('reads the moved-deadline checkbox: ticked is true, left out is false', () => {
+    const moved = (deadlineMoved: string) => {
+      const parsed = parsePatch(blankForm({ deadlineMoved }));
+      return parsed.ok ? parsed.patch.deadlineMoved : parsed.error;
+    };
+    expect(moved('true')).toBe(true);
+    expect(moved('')).toBe(false);
+  });
+
+  it('shows a draft that moved a deadline with the box ticked, and reads a ticked box from the posted form', () => {
+    const row = { deadlineMoved: true, madeAt: null } as Parameters<typeof valuesOf>[0];
+    expect(valuesOf(row, null).deadlineMoved).toBe('true');
+    expect(valuesOf({ ...row, deadlineMoved: false }, null).deadlineMoved).toBe('');
+    const form = new FormData();
+    form.set('deadlineMoved', 'true');
+    expect(readValues(form).deadlineMoved).toBe('true');
+    expect(readValues(new FormData()).deadlineMoved).toBe(''); // an unticked box is not posted
   });
 
   it('says which field is wrong', () => {

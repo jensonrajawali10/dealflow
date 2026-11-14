@@ -229,9 +229,125 @@ describe('publishDraft', () => {
     expect(await publishDraft(db, await insertDraft(db, claim({ madeAt: at(24) })), PEOPLE)).toEqual({ callId: c1.callId, merged: true });
     expect(await merges(claim({ madeAt: at(24), claimTopic: 'margins' }))).toBe(false);
     expect(await merges(claim({ madeAt: at(24), deadline: '2026-06-30' }))).toBe(false);
-    expect(await merges(claim({ madeAt: at(24), claimTopic: undefined }))).toBe(false); // no topic: nothing to match on
+    // The topic is matched as the core stores it: lowercase, single spaces.
+    expect(await publishDraft(db, await insertDraft(db, claim({ madeAt: at(48), claimTopic: '  Deliveries ' })), PEOPLE)).toEqual({
+      callId: c1.callId,
+      merged: true,
+    });
+    // A scorable claim without a topic could never be threaded: it is refused, not published loose.
+    await expect(publishDraft(db, await insertDraft(db, claim({ madeAt: at(24), claimTopic: undefined })), PEOPLE)).rejects.toThrow(
+      /missing: claimTopic$/,
+    );
     const [stored] = await db.select().from(call).where(eq(call.id, c1.callId));
     expect(stored.claimTopic).toBe('deliveries');
+  });
+
+  it('a draft or call without the fields its match needs never matches: two vague statements stay two calls', async () => {
+    const { db, p, aapl } = await setup();
+    const publish = async (d: NewDraft) => publishDraft(db, await insertDraft(db, d), PEOPLE);
+    const target = (over: Partial<NewDraft> = {}) =>
+      stanceDraft(p.id, aapl.id, { type: 'target', direction: undefined, notScorableReason: 'vague', ...over });
+    const claim = (over: Partial<NewDraft> = {}) =>
+      stanceDraft(p.id, undefined, { type: 'claim', direction: undefined, claimText: 'Things get better', notScorableReason: 'vague', ...over });
+
+    // Targets: no value and no deadline, only a value, only a deadline.
+    const t1 = await publish(target());
+    expect(await publish(target({ madeAt: at(24) }))).toMatchObject({ merged: false });
+    expect(await publish(target({ madeAt: at(24), targetValue: 250 }))).toMatchObject({ merged: false });
+    expect(await publish(target({ madeAt: at(48), targetValue: 250 }))).toMatchObject({ merged: false });
+    expect(await publish(target({ madeAt: at(24), deadline: '2025-12-31' }))).toMatchObject({ merged: false });
+    expect(await publish(target({ madeAt: at(48), deadline: '2025-12-31' }))).toMatchObject({ merged: false });
+    // Claims: no topic and no deadline, only a topic, only a deadline.
+    expect(await publish(claim())).toMatchObject({ merged: false });
+    expect(await publish(claim({ madeAt: at(24) }))).toMatchObject({ merged: false });
+    expect(await publish(claim({ madeAt: at(24), claimTopic: 'outlook' }))).toMatchObject({ merged: false });
+    expect(await publish(claim({ madeAt: at(48), claimTopic: 'outlook' }))).toMatchObject({ merged: false });
+    expect(await publish(claim({ madeAt: at(24), deadline: '2025-12-31' }))).toMatchObject({ merged: false });
+    expect(await publish(claim({ madeAt: at(48), deadline: '2025-12-31' }))).toMatchObject({ merged: false });
+    expect(await callsOf(db)).toHaveLength(12);
+    expect(t1.merged).toBe(false);
+
+    // With the whole key, not-scorable statements still merge like any other.
+    const full = await publish(target({ madeAt: at(24 * 30), targetValue: 300, deadline: '2026-12-31' }));
+    expect(await publish(target({ madeAt: at(24 * 31), targetValue: 300, deadline: '2026-12-31' }))).toEqual({ callId: full.callId, merged: true });
+    const said = await publish(claim({ madeAt: at(24 * 30), claimTopic: 'outlook', deadline: '2026-12-31' }));
+    expect(await publish(claim({ madeAt: at(24 * 31), claimTopic: 'outlook', deadline: '2026-12-31' }))).toEqual({ callId: said.callId, merged: true });
+  });
+
+  it('a merged claim draft that moved the deadline flags the call, and the earlier claims on the topic are marked false (ruling R3-32)', async () => {
+    const { db, p } = await setup();
+    const publish = async (d: NewDraft) => publishDraft(db, await insertDraft(db, d), PEOPLE);
+    const claim = (over: Partial<NewDraft> = {}) =>
+      stanceDraft(p.id, undefined, {
+        type: 'claim',
+        direction: undefined,
+        claimText: 'We will deliver 2 million cars',
+        resolutionTest: 'Reported deliveries are at least 2 million',
+        claimTopic: 'deliveries',
+        deadline: '2025-12-31',
+        ...over,
+      });
+    const promised = await publish(claim());
+    const restated = await publish(claim({ madeAt: at(24 * 200), deadline: '2026-12-31' })); // read without the flag
+    expect((await callsOf(db)).map((c) => [c.deadlineMoved, c.resolution])).toEqual([
+      [false, null],
+      [false, null],
+    ]);
+
+    // The same statement from a second page, a day later, where the model saw that the date was new.
+    const merged = await publish(claim({ madeAt: at(24 * 201), deadline: '2026-12-31', deadlineMoved: true }));
+
+    expect(merged).toEqual({ callId: restated.callId, merged: true });
+    expect((await callsOf(db)).map((c) => [c.id, c.deadlineMoved, c.resolution])).toEqual([
+      [promised.callId, false, false],
+      [restated.callId, true, null],
+    ]);
+    const log = await db
+      .select({ callId: changeLog.callId, field: changeLog.field, newValue: changeLog.newValue, reason: changeLog.reason })
+      .from(changeLog)
+      .orderBy(asc(changeLog.id));
+    expect(log).toEqual([
+      { callId: restated.callId, field: 'deadline_moved', newValue: 'true', reason: 'Deadline moved by a later statement (merged source)' },
+      { callId: promised.callId, field: 'resolution', newValue: 'false', reason: 'Deadline moved by a later statement' },
+    ]);
+
+    // A merged draft without the flag never takes it off the call.
+    await publish(claim({ madeAt: at(24 * 202), deadline: '2026-12-31' }));
+    expect((await callsOf(db))[1].deadlineMoved).toBe(true);
+    expect(await db.select().from(changeLog)).toHaveLength(2);
+  });
+
+  it('a merge that moves a claim to an earlier date runs the deadline rule for its new place (ruling R3-32)', async () => {
+    const { db, p } = await setup();
+    const publish = async (d: NewDraft) => publishDraft(db, await insertDraft(db, d), PEOPLE);
+    const claim = (over: Partial<NewDraft> = {}) =>
+      stanceDraft(p.id, undefined, {
+        type: 'claim',
+        direction: undefined,
+        claimText: 'We will deliver 2 million cars',
+        resolutionTest: 'Reported deliveries are at least 2 million',
+        claimTopic: 'deliveries',
+        deadline: '2026-12-31',
+        ...over,
+      });
+    const moved = await publish(claim({ madeAt: at(24), deadlineMoved: true }));
+    const after = await publish(claim({ madeAt: at(48), deadline: '2027-06-30' })); // made after the moved claim: untouched
+    expect((await callsOf(db)).map((c) => c.resolution)).toEqual([null, null]);
+
+    // An earlier source for the second claim puts it before the claim that moved the deadline.
+    const earlier = await publish(claim({ madeAt: at(0), deadline: '2027-06-30' }));
+
+    expect(earlier).toEqual({ callId: after.callId, merged: true });
+    const calls = await callsOf(db);
+    expect(calls.map((c) => [c.id, c.madeAt, c.resolution, c.previousCallId])).toEqual([
+      [moved.callId, at(24), null, after.callId],
+      [after.callId, at(0), false, null],
+    ]);
+    const reasons = await db.select({ field: changeLog.field, reason: changeLog.reason }).from(changeLog).orderBy(asc(changeLog.id));
+    expect(reasons.filter((r) => !r.field.startsWith('source.'))).toEqual([
+      { field: 'made_at', reason: 'Earlier source found' },
+      { field: 'resolution', reason: 'Deadline moved by a later statement' },
+    ]);
   });
 
   it('an earlier draft source moves the call to the earlier date, with one change-log reason "Earlier source found"', async () => {
@@ -339,17 +455,10 @@ describe('publishDraft', () => {
     expect((err as IncompleteDraftError).missing).toEqual(['targetValue', 'deadline']);
     const noNumber = await insertDraft(db, target({ madeAt: at(24 * 30), deadline: '2025-12-31' }));
     await expect(publishDraft(db, noNumber, PEOPLE)).rejects.toThrow(/missing: targetValue$/);
+    // A reason that scoring writes relaxes nothing: only vague, conditional and untestable do.
+    const late = await insertDraft(db, target({ madeAt: at(24 * 30), notScorableReason: 'late_target' }));
+    await expect(publishDraft(db, late, PEOPLE)).rejects.toThrow(/missing: targetValue, deadline$/);
     expect(await callsOf(db)).toHaveLength(1);
-
-    // The same vague target found again within 3 days is the same call; one with a number is not.
-    const again = await publishDraft(db, await insertDraft(db, target({ notScorableReason: 'vague', madeAt: at(24) })), PEOPLE);
-    expect(again).toEqual({ callId: vague.callId, merged: true });
-    const numbered = await publishDraft(
-      db,
-      await insertDraft(db, target({ notScorableReason: 'conditional', targetValue: 250, deadline: '2025-12-31', madeAt: at(24) })),
-      PEOPLE,
-    );
-    expect(numbered.merged).toBe(false);
   });
 
   it('an untestable claim with no deadline publishes; a claim with no text does not, whatever its reason (ruling R3-31)', async () => {
@@ -375,9 +484,6 @@ describe('publishDraft', () => {
       notScorableReason: 'untestable',
     });
     expect(stored.threadId).not.toBeNull(); // it still joins its topic's thread
-
-    const again = await publishDraft(db, await insertDraft(db, claim({ madeAt: at(24) })), PEOPLE);
-    expect(again).toEqual({ callId: first.callId, merged: true }); // same topic, both without a deadline
 
     const noText = await insertDraft(db, claim({ claimText: undefined, madeAt: at(24 * 30) }));
     await expect(publishDraft(db, noText, PEOPLE)).rejects.toThrow(/missing: claimText$/);

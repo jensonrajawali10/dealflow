@@ -2,7 +2,10 @@ import { CALL_TYPES, CONFIDENCES, DIRECTIONS, NOT_SCORABLE_REASONS } from '../co
 import type { draft, source } from '../db/schema';
 import type { ReviewPatch } from '../review/review';
 
-/** The text fields of the review form, as the browser sends them: one string each, blank for none. */
+/**
+ * The fields of the review form, as the browser sends them: one string each, blank for none. `deadlineMoved` is a
+ * checkbox: 'true' when ticked, blank when not (the browser leaves an unticked box out).
+ */
 export const FORM_FIELDS = [
   'personId',
   'assetId',
@@ -14,6 +17,7 @@ export const FORM_FIELDS = [
   'claimText',
   'resolutionTest',
   'claimTopic',
+  'deadlineMoved',
   'notScorableReason',
   'confidence',
   'outlet',
@@ -42,6 +46,7 @@ export function valuesOf(row: typeof draft.$inferSelect, src: typeof source.$inf
     claimText: text(row.claimText),
     resolutionTest: text(row.resolutionTest),
     claimTopic: text(row.claimTopic),
+    deadlineMoved: row.deadlineMoved ? 'true' : '',
     notScorableReason: text(row.notScorableReason),
     confidence: text(row.confidence),
     outlet: text(src?.outlet),
@@ -119,6 +124,7 @@ export function parsePatch(v: FormValues): Parsed {
         claimText: text(v.claimText),
         resolutionTest: text(v.resolutionTest),
         claimTopic: text(v.claimTopic),
+        deadlineMoved: v.deadlineMoved === 'true',
         notScorableReason: oneOf(v.notScorableReason, NOT_SCORABLE_REASONS, 'Not-scorable reason'),
         confidence: oneOf(v.confidence, CONFIDENCES, 'Confidence'),
         source: {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState } from 'react';
+import { useActionState, useState } from 'react';
 import type { DecisionState } from '@/app/admin/review/actions';
 import styles from '@/site/site.module.css';
 import admin from './admin.module.css';
@@ -40,6 +40,9 @@ export function ReviewForm({
   const [state, formAction, pending] = useActionState(action, null);
   // After a refused decision the form shows what was typed, not what was stored.
   const value = (k: FormField) => state?.values[k] ?? initial[k];
+  // The type as the reviewer last chose it: the moved-deadline box shows only for a claim.
+  const [chosenType, setChosenType] = useState<string | null>(null);
+  const type = chosenType ?? value('type');
 
   const text = (k: FormField, label: string, opts: { hint?: string; area?: boolean } = {}) => (
     <div className={styles.field}>
@@ -58,10 +61,10 @@ export function ReviewForm({
   );
   // The select is keyed by its value: React doesn't move a select to a new defaultValue after the form resets, so a
   // refused decision would lose the choice.
-  const choice = (k: FormField, label: string, options: string[]) => (
+  const choice = (k: FormField, label: string, options: string[], onChoose?: (chosen: string) => void) => (
     <div className={styles.field}>
       <label htmlFor={`f-${k}`}>{label}</label>
-      <select key={value(k)} id={`f-${k}`} name={k} defaultValue={value(k)}>
+      <select key={value(k)} id={`f-${k}`} name={k} defaultValue={value(k)} onChange={onChoose && ((e) => onChoose(e.target.value))}>
         <option value="">(none)</option>
         {optionsWith(options, value(k)).map((o) => (
           <option key={o} value={o}>
@@ -78,7 +81,7 @@ export function ReviewForm({
         <legend className={styles.srOnly}>Draft fields</legend>
         {text('personId', 'Person ID', { hint: personName ? `Now: ${personName}` : 'No person set.' })}
         {text('assetId', 'Asset ID', { hint: assetName ? `Now: ${assetName}` : 'No asset set.' })}
-        {choice('type', 'Type', TYPES)}
+        {choice('type', 'Type', TYPES, setChosenType)}
         {choice('direction', 'Direction', DIRECTIONS)}
         {text('madeAt', 'Made at (UTC)', { hint: 'Like 2025-01-10T16:00:00Z.' })}
         {text('targetValue', 'Target value')}
@@ -86,6 +89,21 @@ export function ReviewForm({
         {text('claimText', 'Claim text', { area: true })}
         {text('resolutionTest', 'Resolution test', { area: true })}
         {text('claimTopic', 'Claim topic')}
+        {type === 'claim' ? (
+          <label className={admin.check}>
+            <input
+              key={value('deadlineMoved')}
+              type="checkbox"
+              name="deadlineMoved"
+              value="true"
+              defaultChecked={value('deadlineMoved') === 'true'}
+            />
+            This statement moves the deadline of an earlier promise
+          </label>
+        ) : (
+          // Not a claim: the stored value is sent back as it is.
+          <input type="hidden" name="deadlineMoved" value={value('deadlineMoved')} />
+        )}
         {choice('notScorableReason', 'Not scorable because', REASONS)}
         {choice('confidence', 'Confidence', CONFIDENCES)}
       </fieldset>

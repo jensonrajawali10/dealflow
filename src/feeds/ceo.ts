@@ -1,8 +1,7 @@
 import { readFileSync } from 'node:fs';
 import type { DraftFields, FeedSpec } from '../agents/extract';
+import { normalizeTopic } from '../core/calls';
 import { callSchema, DAY_PATTERN, quarterPeriods, sharedFields } from './common';
-
-const MAX_TOPIC_CHARS = 60;
 
 export const ceoSpec: FeedSpec = {
   feed: 'ceo',
@@ -24,7 +23,7 @@ export const ceoSpec: FeedSpec = {
       ...shared,
       type: 'claim',
       claimText: c.claim_text,
-      claimTopic: normalizeTopic(c.claim_topic),
+      claimTopic: normalizeTopic(c.claim_topic) ?? undefined, // as the core stores it: the thread is keyed by it
       resolutionTest: c.resolution_test,
       deadline: c.deadline,
       deadlineMoved: c.deadline_moved === true,
@@ -33,14 +32,6 @@ export const ceoSpec: FeedSpec = {
     };
   },
 };
-
-/**
- * A claim's thread is keyed by its topic, so the same promise must give the same text: lowercase, single spaces,
- * at most 60 characters. A topic with nothing in it is left out.
- */
-function normalizeTopic(topic: string): string | undefined {
-  return topic.toLowerCase().trim().replace(/\s+/g, ' ').slice(0, MAX_TOPIC_CHARS).trimEnd() || undefined;
-}
 
 /** The 4 calendar quarters of the year. */
 export function ceoPeriods(year: number): { from: string; to: string }[] {

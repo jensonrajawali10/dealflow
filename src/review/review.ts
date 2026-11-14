@@ -25,12 +25,23 @@ const PATCH_FIELDS = [
   'claimText',
   'resolutionTest',
   'claimTopic',
+  'deadlineMoved',
   'notScorableReason',
   'confidence',
 ] as const;
 const SOURCE_FIELDS = ['outlet', 'excerpt', 'url', 'archivedUrl', 'publishedAt'] as const;
 /** Fields that decide how a call is scored: changing one of them means the collector got the call wrong. */
-const SCORED_FIELDS: readonly string[] = ['personId', 'assetId', 'type', 'madeAt', 'direction', 'targetValue', 'deadline', 'resolutionTest'];
+const SCORED_FIELDS: readonly string[] = [
+  'personId',
+  'assetId',
+  'type',
+  'madeAt',
+  'direction',
+  'targetValue',
+  'deadline',
+  'resolutionTest',
+  'deadlineMoved', // it resolves the earlier claims on the topic as false
+];
 
 /** What a fix changes: draft fields, and the draft's source under `source`. A field left out (or undefined) stays; null clears it. */
 export type ReviewPatch = { [K in (typeof PATCH_FIELDS)[number]]?: DraftRow[K] } & {
@@ -45,7 +56,7 @@ type Change = { from: unknown; to: unknown };
  * transaction: a failure, including a refused publish, writes nothing and reaches the caller.
  * - `approve` publishes the draft as it is (wrong = false).
  * - `fix` applies `patch` to the draft and its source, then publishes it. wrong = true when the patch changes a scored
- *   field (person, asset, type, date, direction, target value, deadline, resolution test), else false. A patch that
+ *   field (person, asset, type, date, direction, target value, deadline, resolution test, deadline moved), else false. A patch that
  *   changes nothing is an error: that is an approval.
  * - `reject` sets status `rejected` and wrong = true; nothing is published.
  * Approving or fixing publishes through publishDraft, which leaves the draft `published`; the decision itself is

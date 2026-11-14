@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import {
   boolean,
   date,
@@ -123,14 +124,26 @@ export const source = pgTable('source', {
   checkedAt: ts('checked_at'),
 });
 
-export const thread = pgTable('thread', {
-  id: serial('id').primaryKey(),
-  personId: integer('person_id')
-    .notNull()
-    .references(() => person.id),
-  assetId: integer('asset_id').references(() => asset.id), // null for CEO claim threads
-  topic: text('topic'), // claim topic for CEO threads
-});
+export const thread = pgTable(
+  'thread',
+  {
+    id: serial('id').primaryKey(),
+    personId: integer('person_id')
+      .notNull()
+      .references(() => person.id),
+    assetId: integer('asset_id').references(() => asset.id), // null for CEO claim threads
+    topic: text('topic'), // claim topic for CEO threads
+  },
+  // A person has one thread per asset and one per claim topic.
+  (t) => [
+    uniqueIndex('thread_person_asset_uq')
+      .on(t.personId, t.assetId)
+      .where(sql`${t.topic} is null and ${t.assetId} is not null`),
+    uniqueIndex('thread_person_topic_uq')
+      .on(t.personId, t.topic)
+      .where(sql`${t.assetId} is null and ${t.topic} is not null`),
+  ],
+);
 
 export const call = pgTable(
   'call',

@@ -94,7 +94,7 @@ it("links a new call to the same person's previous call on the asset", async () 
   });
 });
 
-it('stance, trade and target calls share the person and asset thread; claims and calls without an asset get none', async () => {
+it('stance, trade and target calls share the person and asset thread; a claim without a topic and a call without an asset get none', async () => {
   const { db, p, sp500 } = await setup();
   const base = { personId: p.id, assetId: sp500.id, source: src() };
   const view = await insertCall(db, stance(p.id, sp500.id, '2025-01-06'));
@@ -115,9 +115,8 @@ it('stance, trade and target calls share the person and asset thread; claims and
   const claim = await insertCall(db, {
     ...base,
     type: 'claim',
-    claimText: 'The index ends the year above 6,500.',
-    resolutionTest: 'The S&P 500 closes above 6,500 on 2025-12-31.',
-    deadline: '2025-12-31',
+    claimText: 'The index ends the year well above here.',
+    notScorableReason: 'vague', // only a claim that is not scorable may have no topic
     madeAt: new Date('2025-01-20T17:00:00Z'),
   });
   const vague = await insertCall(db, {
@@ -243,7 +242,7 @@ describe('countSentences', () => {
   });
 });
 
-it('targets need a value and a deadline; claims need a claim, a resolution test and a deadline', async () => {
+it('targets need a value and a deadline; claims need a claim, a resolution test, a deadline and a topic', async () => {
   const { db, p, sp500 } = await setup();
   const base = { personId: p.id, assetId: sp500.id, madeAt: new Date('2025-01-06T17:00:00Z'), source: src() };
   await expect(insertCall(db, { ...base, type: 'target', targetValue: 6500 })).rejects.toThrow('A target call needs deadline');
@@ -253,22 +252,25 @@ it('targets need a value and a deadline; claims need a claim, a resolution test 
   await expect(insertCall(db, { ...base, type: 'target', targetValue: NaN, deadline: '2025-12-31' })).rejects.toThrow(
     'A target call needs targetValue',
   );
-  await expect(insertCall(db, { ...base, type: 'claim', claimText: 'Robotaxis by 2026.', deadline: '2026-12-31' })).rejects.toThrow(
-    'A claim call needs resolutionTest',
-  );
-  await expect(insertCall(db, { ...base, type: 'claim', claimText: ' ' })).rejects.toThrow(
-    'A claim call needs claimText, resolutionTest, deadline',
-  );
-  expect(await db.select().from(call)).toHaveLength(0);
-
-  await insertCall(db, { ...base, type: 'target', targetValue: 6500, deadline: '2025-12-31' });
-  await insertCall(db, {
+  const robotaxis = {
     ...base,
     type: 'claim',
     claimText: 'Robotaxis by 2026.',
     resolutionTest: 'Paid driverless rides are offered in a US city by 2026-12-31.',
     deadline: '2026-12-31',
-  });
+    claimTopic: 'robotaxis',
+  } as const;
+  await expect(insertCall(db, { ...robotaxis, resolutionTest: undefined })).rejects.toThrow('A claim call needs resolutionTest');
+  await expect(insertCall(db, { ...base, type: 'claim', claimText: ' ' })).rejects.toThrow(
+    'A claim call needs claimText, resolutionTest, deadline, claimTopic',
+  );
+  // A scorable claim without a topic could never be threaded with the statements that follow it up.
+  await expect(insertCall(db, { ...robotaxis, claimTopic: undefined })).rejects.toThrow('A claim call needs claimTopic');
+  await expect(insertCall(db, { ...robotaxis, claimTopic: ' \n ' })).rejects.toThrow('A claim call needs claimTopic');
+  expect(await db.select().from(call)).toHaveLength(0);
+
+  await insertCall(db, { ...base, type: 'target', targetValue: 6500, deadline: '2025-12-31' });
+  await insertCall(db, robotaxis);
   expect(await db.select().from(call)).toHaveLength(2);
 });
 
@@ -292,13 +294,35 @@ it('a not-scorable call may lack what its type needs, except a claim its text (r
     'A target call needs targetValue, deadline',
   );
   await expect(updateCall(db, untestable, { notScorableReason: null }, 'Scorable after all')).rejects.toThrow(
-    'A claim call needs resolutionTest, deadline',
+    'A claim call needs resolutionTest, deadline, claimTopic',
   );
   await expect(updateCall(db, untestable, { claimText: null }, 'No text')).rejects.toThrow('A claim call needs claimText');
   const full = await insertCall(db, { ...base, type: 'target', targetValue: 6500, deadline: '2025-12-31' });
   await updateCall(db, full, { notScorableReason: 'conditional', targetValue: null }, 'Tied to a rate cut');
   const [row] = await db.select().from(call).where(eq(call.id, full));
   expect(row).toMatchObject({ targetValue: null, deadline: '2025-12-31', notScorableReason: 'conditional' });
+});
+
+it('only vague, conditional and untestable relax what a call needs; the reasons scoring writes do not', async () => {
+  const { db, p, sp500 } = await setup();
+  const base = { personId: p.id, assetId: sp500.id, madeAt: new Date('2025-01-06T17:00:00Z'), source: src() };
+  for (const notScorableReason of ['vague', 'conditional', 'untestable'] as const) {
+    await insertCall(db, { ...base, type: 'target', notScorableReason });
+  }
+  for (const notScorableReason of ['late_target', 'revision', 'split', 'no_price_data', 'withdrawn'] as const) {
+    await expect(insertCall(db, { ...base, type: 'target', notScorableReason }), notScorableReason).rejects.toThrow(
+      'A target call needs targetValue, deadline',
+    );
+    await expect(insertCall(db, { ...base, type: 'claim', claimText: 'It ships.', notScorableReason }), notScorableReason).rejects.toThrow(
+      'A claim call needs resolutionTest, deadline, claimTopic',
+    );
+  }
+  expect(await db.select().from(call)).toHaveLength(3);
+
+  // The nightly job writes its reason on a complete target; that does not let a later correction empty it.
+  const late = await insertCall(db, { ...base, type: 'target', targetValue: 6500, deadline: '2025-02-28' });
+  await db.update(call).set({ notScorableReason: 'late_target' }).where(eq(call.id, late));
+  await expect(updateCall(db, late, { targetValue: null }, 'No number')).rejects.toThrow('A target call needs targetValue');
 });
 
 it('insertCall needs a person, a type and a time, missing or null, in the words updateCall uses', async () => {
@@ -536,11 +560,18 @@ it('updateCall moves a call to its new place when its date, asset or type change
   await updateCall(
     db,
     feb,
-    { type: 'claim', claimText: 'Apple doubles by June.', resolutionTest: 'AAPL closes at twice its price by 2025-06-30.', deadline: '2025-06-30' },
+    {
+      type: 'claim',
+      claimText: 'Apple doubles by June.',
+      resolutionTest: 'AAPL closes at twice its price by 2025-06-30.',
+      deadline: '2025-06-30',
+      claimTopic: 'share price',
+    },
     'It was a claim',
   );
   rows = await links(db);
-  expect(rows.get(feb)).toMatchObject({ threadId: null, previousCallId: null });
+  expect(rows.get(feb)!.previousCallId).toBeNull();
+  expect(rows.get(feb)!.threadId).not.toBe(rows.get(jan)!.threadId); // out of the asset thread, into its topic's
   expect(rows.get(jan)!.previousCallId).toBeNull();
 });
 
@@ -697,16 +728,18 @@ describe('claim threads', () => {
     expect(await resolutions(db, [mine, theirs, otherTopic])).toEqual([null, null, null]);
   });
 
-  it('a claim without a topic gets no thread, and a claim on an asset threads by its topic, not the asset', async () => {
+  it('a claim that is not scorable may have no topic and then gets no thread; a claim on an asset threads by its topic, not the asset', async () => {
     const { db, p, aapl } = await setup();
-    const bare = await insertCall(db, claim(p.id, '2019-04-22', { claimTopic: undefined }));
-    const blank = await insertCall(db, claim(p.id, '2019-05-22', { claimTopic: '  ' }));
+    const bare = await insertCall(db, claim(p.id, '2019-04-22', { claimTopic: undefined, notScorableReason: 'untestable' }));
+    const blank = await insertCall(db, claim(p.id, '2019-05-22', { claimTopic: '  ', notScorableReason: 'vague' }));
     const view = await insertCall(db, stance(p.id, aapl.id, '2019-06-03'));
     const onAsset = await insertCall(db, claim(p.id, '2019-07-01', { assetId: aapl.id }));
 
     const rows = await links(db);
     expect(rows.get(bare)).toMatchObject({ threadId: null, previousCallId: null });
     expect(rows.get(blank)).toMatchObject({ threadId: null, previousCallId: null });
+    const [stored] = await db.select({ claimTopic: call.claimTopic }).from(call).where(eq(call.id, blank));
+    expect(stored.claimTopic).toBeNull(); // a topic of spaces is no topic
     expect(rows.get(onAsset)!.previousCallId).toBeNull();
     expect(rows.get(onAsset)!.threadId).not.toBe(rows.get(view)!.threadId);
     expect((await db.select().from(thread).orderBy(asc(thread.id))).map((t) => [t.assetId, t.topic])).toEqual([
@@ -715,15 +748,41 @@ describe('claim threads', () => {
     ]);
   });
 
-  it('a claim that moves the deadline marks the unresolved claim just before it false, with a change-log row', async () => {
+  it('a topic is stored lowercase, with single spaces and at most 60 characters, so the same promise finds its thread', async () => {
+    const { db, p } = await setup();
+    const first = await insertCall(db, claim(p.id, '2019-04-22'));
+    const second = await insertCall(db, claim(p.id, '2020-04-29', { claimTopic: '  Robotaxi \n LAUNCH ' }));
+    const long = await insertCall(db, claim(p.id, '2020-05-01', { claimTopic: `${'y'.repeat(59)} launch` }));
+    const topicOf = async (id: number) => (await db.select({ claimTopic: call.claimTopic }).from(call).where(eq(call.id, id)))[0].claimTopic;
+
+    expect([await topicOf(first), await topicOf(second), await topicOf(long)]).toEqual(['robotaxi launch', 'robotaxi launch', 'y'.repeat(59)]);
+    expect(await previousIds(db, [first, second, long])).toEqual([null, first, null]);
+
+    // updateCall normalizes too: the same topic in other letters is no change, and a scorable claim can't lose its topic.
+    await updateCall(db, second, { claimTopic: 'ROBOTAXI  launch' }, 'Same topic');
+    expect(await changes(db)).toEqual([]);
+    await updateCall(db, long, { claimTopic: ' Battery   Cost ' }, 'Wrong topic');
+    expect(await topicOf(long)).toBe('battery cost');
+    expect(await changes(db)).toEqual([
+      { callId: long, field: 'claim_topic', oldValue: 'y'.repeat(59), newValue: 'battery cost', reason: 'Wrong topic' },
+    ]);
+    await expect(updateCall(db, second, { claimTopic: '   ' }, 'No topic')).rejects.toThrow('A claim call needs claimTopic');
+    await expect(updateCall(db, second, { claimTopic: null }, 'No topic')).rejects.toThrow('A claim call needs claimTopic');
+    expect(await topicOf(second)).toBe('robotaxi launch');
+  });
+
+  it('a claim that moved the deadline marks every unresolved claim before it false, each with a change-log row', async () => {
     const { db, p } = await setup();
     const promised = await insertCall(db, claim(p.id, '2019-04-22'));
     const repeated = await insertCall(db, claim(p.id, '2019-10-23'));
     const moved = await insertCall(db, claim(p.id, '2020-04-29', { deadlineMoved: true }));
 
     expect(await previousIds(db, [promised, repeated, moved])).toEqual([null, promised, repeated]);
-    expect(await resolutions(db, [promised, repeated, moved])).toEqual([null, false, null]); // only the claim just before
-    expect(await changes(db)).toEqual([{ callId: repeated, field: 'resolution', oldValue: null, newValue: 'false', reason: MOVED }]);
+    expect(await resolutions(db, [promised, repeated, moved])).toEqual([false, false, null]);
+    expect(await changes(db)).toEqual([
+      { callId: repeated, field: 'resolution', oldValue: null, newValue: 'false', reason: MOVED },
+      { callId: promised, field: 'resolution', oldValue: null, newValue: 'false', reason: MOVED },
+    ]);
   });
 
   it('a claim that arrives before a later claim that moved the deadline is stored false, with a change-log row', async () => {
@@ -736,21 +795,68 @@ describe('claim threads', () => {
     expect(await changes(db)).toEqual([{ callId: promised, field: 'resolution', oldValue: null, newValue: 'false', reason: MOVED }]);
   });
 
-  it('a claim arriving between two others is judged by the claim after it, and leaves a resolved claim before it alone', async () => {
+  it('whatever order a promise, its repeat and the moved deadline arrive in, the first two end false and the third is untouched', async () => {
     const { db, p } = await setup();
-    const first = await insertCall(db, claim(p.id, '2019-04-22'));
-    const third = await insertCall(db, claim(p.id, '2021-01-27', { deadlineMoved: true })); // marks `first`
-    const second = await insertCall(db, claim(p.id, '2020-04-29', { deadlineMoved: true }));
+    const make = {
+      A: (claimTopic: string) => claim(p.id, '2019-04-22', { claimTopic }),
+      B: (claimTopic: string) => claim(p.id, '2019-10-23', { claimTopic }),
+      C: (claimTopic: string) => claim(p.id, '2020-04-29', { claimTopic, deadlineMoved: true }),
+    };
+    const orders = ['ABC', 'ACB', 'BAC', 'BCA', 'CAB', 'CBA'];
+    for (const [i, order] of orders.entries()) {
+      const ids: Record<string, number> = {};
+      for (const k of order as Iterable<keyof typeof make>) ids[k] = await insertCall(db, make[k](`robotaxi launch ${i}`));
 
-    expect(await previousIds(db, [first, second, third])).toEqual([null, first, second]);
-    expect(await resolutions(db, [first, second, third])).toEqual([false, false, null]);
-    expect((await changes(db)).map((c) => [c.callId, c.reason])).toEqual([
-      [first, MOVED],
-      [second, MOVED],
-    ]);
+      expect(await resolutions(db, [ids.A, ids.B, ids.C]), order).toEqual([false, false, null]);
+      expect(await previousIds(db, [ids.A, ids.B, ids.C]), order).toEqual([null, ids.A, ids.B]);
+      const logged = (await changes(db)).filter((c) => Object.values(ids).includes(c.callId));
+      expect(logged.map((c) => c.callId).sort((x, y) => x - y), order).toEqual([ids.A, ids.B].sort((x, y) => x - y));
+      expect(logged.every((c) => c.field === 'resolution' && c.oldValue === null && c.newValue === 'false' && c.reason === MOVED), order).toBe(true);
+    }
   });
 
-  it('a claim that is already resolved, true or false, is left alone by both rules', async () => {
+  it('a claim that is not scorable is never marked, and does not shield the promise before it', async () => {
+    const { db, p } = await setup();
+    const make = {
+      A: (claimTopic: string) => claim(p.id, '2019-04-22', { claimTopic }),
+      U: (claimTopic: string) =>
+        claim(p.id, '2019-10-23', { claimTopic, deadline: undefined, resolutionTest: undefined, notScorableReason: 'untestable' }),
+      C: (claimTopic: string) => claim(p.id, '2020-04-29', { claimTopic, deadlineMoved: true }),
+    };
+    for (const [i, order] of ['AUC', 'CUA', 'UCA', 'CAU'].entries()) {
+      const ids: Record<string, number> = {};
+      for (const k of order as Iterable<keyof typeof make>) ids[k] = await insertCall(db, make[k](`robotaxi launch ${i}`));
+
+      expect(await resolutions(db, [ids.A, ids.U, ids.C]), order).toEqual([false, null, null]);
+      expect(await previousIds(db, [ids.A, ids.U, ids.C]), order).toEqual([null, ids.A, ids.U]);
+      const logged = (await changes(db)).filter((c) => Object.values(ids).includes(c.callId));
+      expect(logged.map((c) => c.callId), order).toEqual([ids.A]);
+    }
+  });
+
+  it('a later claim that moved the deadline counts even when it is not scorable itself', async () => {
+    const { db, p } = await setup();
+    const promised = await insertCall(db, claim(p.id, '2019-04-22'));
+    const moved = await insertCall(db, claim(p.id, '2020-04-29', { deadlineMoved: true, notScorableReason: 'conditional' }));
+    expect(await resolutions(db, [promised, moved])).toEqual([false, null]);
+  });
+
+  it('claims made at the same moment are ordered by id: only the one stored first is before the other', async () => {
+    const { db, p } = await setup();
+    const first = await insertCall(db, claim(p.id, '2019-04-22'));
+    const second = await insertCall(db, claim(p.id, '2019-04-22', { deadlineMoved: true }));
+    expect(await previousIds(db, [first, second])).toEqual([null, first]);
+    expect(await resolutions(db, [first, second])).toEqual([false, null]);
+
+    // The other way round the moved claim is the earlier one, so no later claim moves a deadline.
+    const movedFirst = await insertCall(db, claim(p.id, '2019-04-22', { claimTopic: 'battery cost', deadlineMoved: true }));
+    const after = await insertCall(db, claim(p.id, '2019-04-22', { claimTopic: 'battery cost' }));
+    expect(await previousIds(db, [movedFirst, after])).toEqual([null, movedFirst]);
+    expect(await resolutions(db, [movedFirst, after])).toEqual([null, null]);
+    expect((await changes(db)).map((c) => c.callId)).toEqual([first]);
+  });
+
+  it('a claim that is already resolved, true or false, is left alone by the rule', async () => {
     const { db, p } = await setup();
     const kept = await insertCall(db, claim(p.id, '2019-04-22'));
     await updateCall(db, kept, { resolution: true }, 'The service opened in March 2020');
@@ -786,30 +892,66 @@ describe('claim threads', () => {
   it('only claims follow the deadline rule: a moved-deadline flag on a stance changes nothing', async () => {
     const { db, p, aapl } = await setup();
     const view = await insertCall(db, stance(p.id, aapl.id, '2019-04-22'));
-    await insertCall(db, stance(p.id, aapl.id, '2020-04-29', { deadlineMoved: true }));
-    expect(await resolutions(db, [view])).toEqual([null]);
-    expect(await changes(db)).toEqual([]);
+    const flagged = await insertCall(db, stance(p.id, aapl.id, '2020-04-29', { deadlineMoved: true }));
+    await updateCall(db, flagged, { madeAt: new Date('2020-05-01T17:00:00Z') }, 'Wrong date');
+    expect(await resolutions(db, [view, flagged])).toEqual([null, null]);
+    expect((await changes(db)).map((c) => c.field)).toEqual(['made_at']);
   });
 
-  it('updateCall moving a claim to another topic re-threads it and does not apply the deadline rule again', async () => {
+  it('updateCall moving a claim to another topic re-threads it, and the rule then holds in its new thread', async () => {
     const { db, p } = await setup();
     const promised = await insertCall(db, claim(p.id, '2019-04-22'));
     const moved = await insertCall(db, claim(p.id, '2020-04-29', { claimTopic: 'robotaxi', deadlineMoved: true }));
     const later = await insertCall(db, claim(p.id, '2021-01-27', { claimTopic: 'robotaxi' }));
     expect(await previousIds(db, [promised, moved, later])).toEqual([null, null, moved]);
+    expect(await resolutions(db, [promised, moved, later])).toEqual([null, null, null]);
 
-    await updateCall(db, moved, { claimTopic: 'robotaxi launch' }, 'Same promise, other wording');
+    await updateCall(db, moved, { claimTopic: 'Robotaxi Launch' }, 'Same promise, other wording');
 
     const rows = await links(db);
     expect(rows.get(moved)).toMatchObject({ threadId: rows.get(promised)!.threadId, previousCallId: promised });
     expect(rows.get(later)!.previousCallId).toBeNull(); // re-linked in the thread the claim left
-    expect(await resolutions(db, [promised, moved, later])).toEqual([null, null, null]); // a reviewer's move judges nothing
+    expect(await resolutions(db, [promised, moved, later])).toEqual([false, null, null]);
     expect(await changes(db)).toEqual([
       { callId: moved, field: 'claim_topic', oldValue: 'robotaxi', newValue: 'robotaxi launch', reason: 'Same promise, other wording' },
+      { callId: promised, field: 'resolution', oldValue: null, newValue: 'false', reason: MOVED },
     ]);
+  });
 
-    await updateCall(db, moved, { claimTopic: null }, 'No topic after all');
-    expect((await links(db)).get(moved)).toMatchObject({ threadId: null, previousCallId: null });
+  it('updateCall applies the rule when a reviewer flags a moved deadline, changes a date or makes a claim scorable', async () => {
+    const { db, p } = await setup();
+    const promised = await insertCall(db, claim(p.id, '2019-04-22'));
+    const restated = await insertCall(db, claim(p.id, '2020-04-29'));
+    await updateCall(db, restated, { deadlineMoved: true }, 'The page gives a new date');
+    expect(await resolutions(db, [promised, restated])).toEqual([false, null]);
+
+    const misdated = await insertCall(db, claim(p.id, '2021-01-27')); // after the moved claim: untouched
+    expect(await resolutions(db, [misdated])).toEqual([null]);
+    await updateCall(db, misdated, { madeAt: new Date('2019-10-23T17:00:00Z') }, 'Wrong date');
+    expect(await resolutions(db, [misdated])).toEqual([false]);
+
+    const iffy = await insertCall(db, claim(p.id, '2019-07-24', { notScorableReason: 'conditional' }));
+    expect(await resolutions(db, [iffy])).toEqual([null]);
+    await updateCall(db, iffy, { notScorableReason: null }, 'No condition after all');
+    expect(await resolutions(db, [iffy])).toEqual([false]);
+
+    expect((await changes(db)).filter((c) => c.reason === MOVED).map((c) => [c.callId, c.field, c.newValue])).toEqual([
+      [promised, 'resolution', 'false'],
+      [misdated, 'resolution', 'false'],
+      [iffy, 'resolution', 'false'],
+    ]);
+  });
+
+  it('taking the moved-deadline flag off un-resolves nothing: the resolutions it caused are reset by hand', async () => {
+    const { db, p } = await setup();
+    const promised = await insertCall(db, claim(p.id, '2019-04-22'));
+    const moved = await insertCall(db, claim(p.id, '2020-04-29', { deadlineMoved: true }));
+    expect(await resolutions(db, [promised])).toEqual([false]);
+
+    await updateCall(db, moved, { deadlineMoved: false }, 'Not a new date after all');
+    expect(await resolutions(db, [promised, moved])).toEqual([false, null]);
+    await updateCall(db, promised, { resolution: null }, 'Reset: the deadline was not moved');
+    expect(await resolutions(db, [promised, moved])).toEqual([null, null]);
   });
 
   it('updateCall sets and clears a resolution, logging each change', async () => {
@@ -823,5 +965,15 @@ describe('claim threads', () => {
       ['resolution', null, 'false'],
       ['resolution', 'false', null],
     ]);
+  });
+
+  it('a person has one thread per asset and one per topic: the database refuses a second', async () => {
+    const { db, p, aapl } = await setup();
+    await insertCall(db, stance(p.id, aapl.id, '2019-04-22'));
+    await insertCall(db, claim(p.id, '2019-04-22'));
+    await expect(db.insert(thread).values({ personId: p.id, assetId: aapl.id })).rejects.toThrow();
+    await expect(db.insert(thread).values({ personId: p.id, topic: 'robotaxi launch' })).rejects.toThrow();
+    await db.insert(thread).values({ personId: p.id, topic: 'battery cost' });
+    expect(await db.select().from(thread)).toHaveLength(3);
   });
 });

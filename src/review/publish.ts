@@ -1,7 +1,7 @@
 import { and, eq, gte, isNull, lte, type SQL } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { call, draft, person, source } from '../db/schema';
-import { insertCall, lockCallWrites, updateCall, type Conn, type NewCall } from '../core/calls';
+import { insertCall, lockCallWrites, normalizeTopic, requiredFields, updateCall, type Conn, type NewCall } from '../core/calls';
 import { loadPeopleConfig, normalizeName, type PersonConfig } from '../core/people';
 import type { CallType } from '../core/types';
 
@@ -10,6 +10,7 @@ const MERGE_WINDOW_MS = 3 * 24 * 3_600_000;
 /** Types whose drafts are merged with an existing call. Trades never are: two identical filing rows are two trades. */
 const MERGED_TYPES: readonly CallType[] = ['stance', 'target', 'claim'];
 const EARLIER_SOURCE_REASON = 'Earlier source found';
+const MERGED_MOVED_REASON = 'Deadline moved by a later statement (merged source)';
 
 /** The draft names nobody, or someone who is neither on the people list nor a member of Congress. */
 export class UnknownPersonError extends Error {}
@@ -31,7 +32,9 @@ type SourceRow = typeof source.$inferSelect;
  * default config/people.yaml, matched by name and alias). A stance, target or claim draft that matches an existing
  * call (same person, asset and type; same direction, or target value and deadline, or claim topic and deadline;
  * made within 3 days) is merged into it instead: the call with the earlier source wins, and a draft with an earlier
- * source moves the call to its date and source through updateCall. A trade draft is never merged, but one whose
+ * source moves the call to its date and source through updateCall. A merged claim draft that moved the deadline
+ * sets that flag on the call (ruling R3-32); both updates run the deadline rule. A target without a value or
+ * deadline and a claim without a topic or deadline match nothing. A trade draft is never merged, but one whose
  * external id is already a call returns that call. Sets the draft to `published` with the call's id.
  * Throws, writing nothing, on an unknown or unpublishable draft, an unlisted person or a missing field.
  */
@@ -57,6 +60,9 @@ export async function publishDraft(db: Db | Conn, draftId: number, people?: Pers
     } else {
       if (existing.sourcePublishedAt !== null && src.publishedAt! < existing.sourcePublishedAt) {
         await updateCall(tx, existing.id, { madeAt: newCall.madeAt, source: newCall.source }, EARLIER_SOURCE_REASON);
+      }
+      if (newCall.type === 'claim' && newCall.deadlineMoved === true && !existing.deadlineMoved) {
+        await updateCall(tx, existing.id, { deadlineMoved: true }, MERGED_MOVED_REASON);
       }
       result = { callId: existing.id, merged: true };
     }
@@ -109,7 +115,7 @@ function callFields(row: DraftRow): Partial<Omit<NewCall, 'source'>> {
     externalId: orUndefined(row.externalId),
     owner: orUndefined(row.owner),
     amountRange: orUndefined(row.amountRange),
-    claimTopic: orUndefined(row.claimTopic),
+    claimTopic: normalizeTopic(row.claimTopic) ?? undefined, // as the call will store it, so duplicates are found
   };
 }
 
@@ -119,28 +125,13 @@ function sourceOf(s: Partial<SourceRow>): NewCall['source'] {
 }
 
 /** What insertCall needs and the draft lacks: person is checked before, so it is not here. */
-const REQUIRED_BY_TYPE = {
-  stance: [],
-  trade: [],
-  target: ['targetValue', 'deadline'],
-  claim: ['claimText', 'resolutionTest', 'deadline'],
-} as const satisfies Record<CallType, readonly string[]>;
-/** The same for a draft with a not-scorable reason (ruling R3-31): it is shown, never scored, so only a claim's text is needed. */
-const REQUIRED_WHEN_NOT_SCORABLE = {
-  stance: [],
-  trade: [],
-  target: [],
-  claim: ['claimText'],
-} as const satisfies Record<CallType, readonly string[]>;
-
 function missingFields(row: DraftRow, src: Partial<SourceRow>): string[] {
   const blank = (v: unknown) => v === null || v === undefined || (typeof v === 'string' && v.trim() === '');
   const missing: string[] = [];
   if (row.type === null) missing.push('type');
   if (row.madeAt === null) missing.push('madeAt');
   if (row.type !== null) {
-    const required = blank(row.notScorableReason) ? REQUIRED_BY_TYPE : REQUIRED_WHEN_NOT_SCORABLE;
-    for (const k of required[row.type]) if (blank(row[k])) missing.push(k);
+    for (const k of requiredFields(row.type, row.notScorableReason)) if (blank(row[k])) missing.push(k);
   }
   for (const k of ['url', 'archivedUrl', 'excerpt', 'publishedAt'] as const) if (blank(src[k])) missing.push(`source.${k}`);
   return missing;
@@ -151,23 +142,35 @@ const sameOrNull = <T>(col: Parameters<typeof eq>[0], v: T | undefined): SQL | u
 
 /**
  * The existing call this draft duplicates, or null: for a trade, the call with its external id; for a stance,
- * target or claim, the match made closest in time, then the lowest id. Also returns the call's source date.
+ * target or claim, the match made closest in time, then the lowest id. A draft that lacks a field its match is made
+ * on (a target's value or deadline, a claim's topic or deadline) duplicates nothing: two vague statements are two
+ * calls. Also returns the call's source date and whether it moved a deadline.
  */
-async function findExisting(tx: Conn, c: NewCall): Promise<{ id: number; sourcePublishedAt: Date | null } | null> {
+async function findExisting(
+  tx: Conn,
+  c: NewCall,
+): Promise<{ id: number; sourcePublishedAt: Date | null; deadlineMoved: boolean } | null> {
   if (c.type === 'trade') {
     if (c.externalId === undefined) return null;
-    const [taken] = await tx.select({ id: call.id }).from(call).where(eq(call.externalId, c.externalId)).limit(1);
-    return taken ? { id: taken.id, sourcePublishedAt: null } : null;
+    const [taken] = await tx
+      .select({ id: call.id, deadlineMoved: call.deadlineMoved })
+      .from(call)
+      .where(eq(call.externalId, c.externalId))
+      .limit(1);
+    return taken ? { ...taken, sourcePublishedAt: null } : null;
   }
   if (!MERGED_TYPES.includes(c.type)) return null;
   let same: SQL | undefined;
   if (c.type === 'stance') same = sameOrNull(call.direction, c.direction);
-  // A not-scorable target may have no value or deadline, and a not-scorable claim no deadline: none then matches none.
-  else if (c.type === 'target') same = and(sameOrNull(call.targetValue, c.targetValue), sameOrNull(call.deadline, c.deadline));
-  else if (c.claimTopic !== undefined) same = and(eq(call.claimTopic, c.claimTopic), sameOrNull(call.deadline, c.deadline));
-  else return null; // a claim without a topic has nothing to match on
+  else if (c.type === 'target') {
+    if (c.targetValue === undefined || c.deadline === undefined) return null;
+    same = and(eq(call.targetValue, c.targetValue), eq(call.deadline, c.deadline));
+  } else {
+    if (c.claimTopic === undefined || c.deadline === undefined) return null;
+    same = and(eq(call.claimTopic, c.claimTopic), eq(call.deadline, c.deadline));
+  }
   const near = await tx
-    .select({ id: call.id, madeAt: call.madeAt, sourcePublishedAt: source.publishedAt })
+    .select({ id: call.id, madeAt: call.madeAt, sourcePublishedAt: source.publishedAt, deadlineMoved: call.deadlineMoved })
     .from(call)
     .leftJoin(source, eq(call.sourceId, source.id))
     .where(

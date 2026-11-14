@@ -1,0 +1,2 @@
+CREATE UNIQUE INDEX "thread_person_asset_uq" ON "thread" USING btree ("person_id","asset_id") WHERE "thread"."topic" is null and "thread"."asset_id" is not null;--> statement-breakpoint
+CREATE UNIQUE INDEX "thread_person_topic_uq" ON "thread" USING btree ("person_id","topic") WHERE "thread"."asset_id" is null and "thread"."topic" is not null;

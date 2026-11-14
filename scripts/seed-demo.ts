@@ -96,7 +96,7 @@ type DemoCall = {
   day: string;
   quote: string;
   /** A CEO's yes/no claim, resolved by a reviewer after its deadline. */
-  claim?: { text: string; test: string; deadline: string; resolved: boolean };
+  claim?: { text: string; test: string; topic: string; deadline: string; resolved: boolean };
   direction?: Direction;
   target?: { value: number; deadline: string };
   /** Known when the call is stored (rule 4). */
@@ -194,6 +194,7 @@ const CASEY_CLAIMS: DemoCall[] = Array.from({ length: 20 }, (_, i) => {
     claim: {
       text: `Demo Motors will hit milestone ${i + 1} within seven months.`,
       test: `Demo Motors announces milestone ${i + 1} as complete by ${deadline}.`,
+      topic: `milestone ${i + 1}`,
       deadline,
       resolved: i % 3 !== 2,
     },
@@ -290,6 +291,7 @@ async function seed(db: Db) {
       deadline: c.target?.deadline ?? c.claim?.deadline,
       claimText: c.claim?.text,
       resolutionTest: c.claim?.test,
+      claimTopic: c.claim?.topic,
       madeAt,
       notScorableReason: c.notScorable,
       source: src,
