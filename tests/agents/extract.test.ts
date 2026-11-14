@@ -103,10 +103,10 @@ async function setup(pages: Record<string, Answer>, opts: { cap?: number; archiv
   };
   const deps = { fetchImpl: web.fetchImpl, archive, canRead, sleep: async (ms: number) => void sleeps.push(ms) };
   const budget = new RequestBudget(opts.cap ?? 100, 0);
-  const run = (pagesToRead: (string | PageRef)[], model: ExtractionModel, extra: { mistakes?: unknown[]; budget?: RequestBudget } = {}) =>
+  const run = (pagesToRead: (string | PageRef)[], model: ExtractionModel, extra: { mistakes?: unknown[]; budget?: RequestBudget; spec?: FeedSpec } = {}) =>
     extractCalls(
       {
-        spec,
+        spec: extra.spec ?? spec,
         person: JANE,
         period: PERIOD,
         jobId,
@@ -670,4 +670,56 @@ it('market-term check: real-looking caption lines that should pass and should no
     await t.run(lines.map((l, i) => clipRef({ url: `https://archive.org/details/L${i}`, text: `jane doe: ${l}` })), model);
     expect(requests).toHaveLength(expectedRequests);
   }
+});
+
+const withDeadline: FeedSpec = {
+  ...spec,
+  callSchema: {
+    ...(spec.callSchema as { properties: object }),
+    properties: { ...(spec.callSchema as { properties: object }).properties, deadline: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' } },
+  },
+  toDraft(input, who) {
+    return { ...spec.toDraft(input, who), deadline: (input as { deadline?: string }).deadline };
+  },
+};
+
+it('an impossible date in a field the feed returns makes that call invalid; the run goes on (ruling R3-33)', async () => {
+  const t = await setup(ARTICLES);
+  const { model } = fakeModel({ calls: [call({ deadline: '2024-13-45' }), call({ deadline: '2024-02-30' }), call({ deadline: '2024-12-31' })] });
+  const result = await t.run([URL_A], model, { spec: withDeadline });
+  expect(result).toMatchObject({ invalid: 2, drafts: 1, stopped: null });
+  const rows = await t.rows();
+  expect(rows).toHaveLength(1);
+  expect(rows[0].d.deadline).toBe('2024-12-31');
+});
+
+const PROMISE_PAGE = `<!doctype html><html><head><title>Example Motors plans a cheaper sedan</title></head><body><article><h1>Example Motors plans a cheaper sedan</h1>
+<p>Jane Doe, the chief executive of Example Motors, told a conference on Wednesday that the Orbit sedan will get a lot cheaper in the coming months, without naming a figure or a date for the change in showrooms.</p>
+<p>Doe did not take questions afterwards, and the company declined to add to her remarks. Dealers said they had not been told of any change to the list they work from, and several said customers had begun to ask about it.</p>
+<p>The carmaker opened its second assembly line last spring and has said little in public since then about how it intends to use the extra room on the factory floor.</p></article></body></html>`;
+
+it('the CEO feed filters on promise words, not market words: a page about a planned change is sent to the model', async () => {
+  const url = 'https://wire.example.test/promise';
+  const t = await setup({ [url]: { body: PROMISE_PAGE } });
+  const asStrategist = fakeModel({ calls: [] });
+  expect((await t.run([url], asStrategist.model)).pagesSkipped).toEqual({ no_market_term: 1 });
+  expect(asStrategist.requests).toHaveLength(0);
+
+  const asCeo = fakeModel({ calls: [] });
+  const result = await t.run([url], asCeo.model, { spec: { ...spec, feed: 'ceo' } });
+  expect(result.pagesSkipped).toEqual({});
+  expect(asCeo.requests).toHaveLength(1);
+});
+
+it('the CEO filter still skips a page with no promise words', async () => {
+  const url = 'https://wire.example.test/garden-ceo';
+  const quiet = `<!doctype html><html><head><title>Garden show</title></head><body><article><h1>Garden show</h1>
+<p>Jane Doe of Example Motors visited the village garden show on Saturday with a short speech about tomatoes, roses and the volunteers who tend the plots every week of the year, from the first frost until the last harvest supper in the hall.</p>
+<p>The show runs until Sunday evening and visitors can walk the paths, taste the jams, pick up seedlings from the stalls by the gate and vote for their favourite flower bed in the contest the committee has organised for the second year running.</p>
+<p>Organisers thank the council, the local school, the bakery and all the neighbours who lent chairs, tables and a great deal of their time to make the weekend work for everybody who came along.</p></article></body></html>`;
+  const t = await setup({ [url]: { body: quiet } });
+  const { model, requests } = fakeModel({ calls: [] });
+  const result = await t.run([url], model, { spec: { ...spec, feed: 'ceo' } });
+  expect(result.pagesSkipped).toEqual({ no_market_term: 1 });
+  expect(requests).toHaveLength(0);
 });

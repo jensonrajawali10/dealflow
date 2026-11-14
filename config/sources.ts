@@ -67,4 +67,16 @@ export const SOURCES = {
     'inflation', 'rates', 'rate cut', 'rate hike', 'fed', 'federal reserve', 'yield', 'bond', 'dividend', 'ipo',
     'launch', 'deliver', 'deliveries', 'invest', 'investor', 'portfolio', 'bitcoin', 'oil', 'gold',
   ],
+
+  /**
+   * The CEO feed's version of the same check. A dated promise rarely uses market words ("the sedan will get cheaper
+   * in the coming months"), so its pages are filtered on words that announce something to come. Looser than the market
+   * list on purpose: it only has to drop pages with no forward-looking statement at all.
+   */
+  claimTerms: [
+    'will', "won't", 'plan', 'expect', 'aim', 'goal', 'target', 'intend', 'commit', 'promise', 'pledge', 'on track',
+    'forecast', 'guidance', 'outlook', 'launch', 'roll out', 'rollout', 'release', 'ship', 'deliver', 'deliveries',
+    'begin', 'start', 'open', 'build', 'hire', 'cut', 'raise', 'double', 'triple', 'reach', 'by the end of', 'next year',
+    'this year', 'next quarter', 'coming months', 'coming years', 'within',
+  ],
 } as const;

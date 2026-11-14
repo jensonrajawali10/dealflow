@@ -209,7 +209,7 @@ export async function extractCalls(
       skip('no_mention');
       continue;
     }
-    if (!MARKET_TERM.test(page.text)) {
+    if (!PREFILTER[spec.feed].test(page.text)) {
       skip('no_market_term');
       continue;
     }
@@ -262,6 +262,10 @@ export async function extractCalls(
         continue;
       }
       const fields = spec.toDraft(raw, who);
+      if (fields.deadline != null && !isRealDay(fields.deadline)) {
+        invalid++; // a date that is not on the calendar (the schema only checks its shape)
+        continue;
+      }
       const { ticker, assetName, source: sourceFields, ...rest } = fields;
       let assetId = rest.assetId;
       let unresolved = false;
@@ -338,10 +342,14 @@ export async function extractCalls(
 }
 
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const MARKET_TERM = new RegExp(
-  `(?<![\\p{L}\\p{N}])(?:${SOURCES.marketTerms.map(escapeRegex).join('|')})(?:es|s|ed|ing|d)?(?![\\p{L}\\p{N}])`,
-  'iu',
-);
+const termPattern = (terms: readonly string[]) =>
+  new RegExp(`(?<![\\p{L}\\p{N}])(?:${terms.map(escapeRegex).join('|')})(?:es|s|ed|ing|d)?(?![\\p{L}\\p{N}])`, 'iu');
+/** What a page must mention before it costs a model request: market words, or for CEO claims words that announce something to come. */
+const PREFILTER: Record<FeedSpec['feed'], RegExp> = {
+  tv: termPattern(SOURCES.marketTerms),
+  strategist: termPattern(SOURCES.marketTerms),
+  ceo: termPattern(SOURCES.claimTerms),
+};
 
 function isArchiveOrg(url: string): boolean {
   try {
