@@ -5,6 +5,9 @@ import type { DiscoveryDeps, GdeltPages } from './types';
 
 const BASE = 'https://api.gdeltproject.org/api/v2';
 const DAY_MS = 86_400_000;
+const systemNow = () => new Date();
+/** The last call of each clock: calls that share a clock (every caller using the real one) share one 10 s pacer. */
+const pacers = new WeakMap<() => Date, { lastCallAt: number | null }>();
 const NEW_YORK_DAY = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'America/New_York',
   year: 'numeric',
@@ -29,6 +32,9 @@ export class GdeltError extends Error {
 
 export const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
+/** A URL with the query written as encodeURIComponent does (%20 for a space), as in the recipe verified live. */
+const apiUrl = (path: string, params: Record<string, string>) =>
+  `${BASE}/${path}?${Object.entries(params).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}`;
 const stamp = (day: string, time: string) => day.replaceAll('-', '') + time;
 
 /** The query text: the names as quoted phrases joined with OR, then any station filter. Quotes inside a name are dropped. */
@@ -46,18 +52,19 @@ export function buildQuery(phrases: string[], station?: string): string {
 export function createGdeltClient(deps: DiscoveryDeps = {}) {
   const fetchImpl = deps.fetchImpl ?? fetch;
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-  const now = deps.now ?? (() => new Date());
-  let lastCallAt: number | null = null;
+  const now = deps.now ?? systemNow;
+  const pacer = pacers.get(now) ?? { lastCallAt: null };
+  pacers.set(now, pacer);
 
   async function pace() {
-    if (lastCallAt !== null) {
-      const wait = lastCallAt + SOURCES.gdeltGapMs - now().getTime();
+    if (pacer.lastCallAt !== null) {
+      const wait = pacer.lastCallAt + SOURCES.gdeltGapMs - now().getTime();
       if (wait > 0) await sleep(wait);
     }
-    lastCallAt = now().getTime();
+    pacer.lastCallAt = now().getTime();
   }
 
-  async function getJson(url: URL): Promise<Record<string, unknown>> {
+  async function getJson(url: string): Promise<Record<string, unknown>> {
     let failure = new GdeltError('network', 'GDELT did not answer');
     for (let attempt = 0; attempt <= SOURCES.gdeltRetryWaitsMs.length; attempt++) {
       if (attempt > 0) {
@@ -96,14 +103,15 @@ export function createGdeltClient(deps: DiscoveryDeps = {}) {
   /** The clips of one station for the New York days from..to (both included), splitting the period when the cap is hit. */
   async function tvClips(args: { station: Station; phrases: string[]; from: string; to: string }): Promise<GdeltPages> {
     const { station, phrases, from, to } = args;
-    const url = new URL(`${BASE}/tv/tv`);
-    url.searchParams.set('query', buildQuery(phrases, station.id));
-    url.searchParams.set('mode', 'ClipGallery');
-    url.searchParams.set('format', 'json');
-    url.searchParams.set('maxrecords', String(SOURCES.tvMaxRecords));
-    // A New York day runs from 04:00 or 05:00 UTC to the same hour on the next UTC day.
-    url.searchParams.set('startdatetime', stamp(from, '040000'));
-    url.searchParams.set('enddatetime', stamp(addDays(to, 1), '050000'));
+    const url = apiUrl('tv/tv', {
+      query: buildQuery(phrases, station.id),
+      mode: 'ClipGallery',
+      format: 'json',
+      maxrecords: String(SOURCES.tvMaxRecords),
+      // A New York day runs from 04:00 or 05:00 UTC to the same hour on the next UTC day.
+      startdatetime: stamp(from, '040000'),
+      enddatetime: stamp(addDays(to, 1), '050000'),
+    });
     const body = await getJson(url);
     const clips = Array.isArray(body.clips) ? body.clips : [];
 
@@ -135,16 +143,25 @@ export function createGdeltClient(deps: DiscoveryDeps = {}) {
 
   /** News articles seen from..to (UTC days, both included). GDELT only holds about the last 3 months. */
   async function articles(args: { phrases: string[]; from: string; to: string }): Promise<GdeltPages> {
-    const url = new URL(`${BASE}/doc/doc`);
-    url.searchParams.set('query', buildQuery(args.phrases));
-    url.searchParams.set('mode', 'ArtList');
-    url.searchParams.set('format', 'json');
-    url.searchParams.set('maxrecords', String(SOURCES.docMaxRecords));
-    url.searchParams.set('sort', 'DateAsc');
-    url.searchParams.set('startdatetime', stamp(args.from, '000000'));
-    url.searchParams.set('enddatetime', stamp(args.to, '235959'));
+    const { from, to } = args;
+    const url = apiUrl('doc/doc', {
+      query: buildQuery(args.phrases),
+      mode: 'ArtList',
+      format: 'json',
+      maxrecords: String(SOURCES.docMaxRecords),
+      sort: 'DateAsc',
+      startdatetime: stamp(from, '000000'),
+      enddatetime: stamp(to, '235959'),
+    });
     const body = await getJson(url);
     const list = Array.isArray(body.articles) ? body.articles : [];
+    if (list.length >= SOURCES.docMaxRecords && from < to) {
+      const mid = addDays(from, Math.floor(daysBetween(from, to) / 2));
+      deps.log?.(`GDELT DOC: ${from}..${to} hit the ${SOURCES.docMaxRecords}-article cap; splitting at ${mid}`);
+      const left = await articles({ ...args, to: mid });
+      const right = await articles({ ...args, from: addDays(mid, 1) });
+      return { pages: [...left.pages, ...right.pages], truncated: left.truncated || right.truncated };
+    }
     const pages: PageRef[] = [];
     for (const raw of list) {
       const a = raw as Record<string, unknown>;

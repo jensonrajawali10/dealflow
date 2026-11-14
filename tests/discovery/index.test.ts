@@ -34,16 +34,16 @@ it('queries each station whose coverage overlaps the period, and no DOC for an o
     '("Jim Cramer" OR "J. Cramer") station:FBC',
   ]);
   expect(net.requests[1].url.searchParams.get('startdatetime')).toBe('20131205040000');
-  expect(out).toEqual({ pages: [], sources: { gdelt_tv: 0, gdelt_doc: 0 }, truncated: false });
+  expect(out).toEqual({ pages: [], sources: { gdelt_tv: 0, gdelt_doc: 0 }, truncated: false, errors: [] });
 });
 
-it('a period after the captions end uses only the DOC API, and only for the last 90 days', async () => {
+it('a period after the captions end uses only the DOC API, and only for the last 85 days', async () => {
   const net = fakeNetwork(() => ({ body: discoveryFixture('doc-articles.json') }), NOW);
   const out = await discoverPages({ feed: 'tv', person: CRAMER, period: { from: '2025-01-01', to: '2026-11-13' } }, net);
   expect(net.requests).toHaveLength(1);
   const { url } = net.requests[0];
   expect(url.pathname).toBe('/api/v2/doc/doc');
-  expect(url.searchParams.get('startdatetime')).toBe('20260816000000'); // 90 days before 2026-11-14
+  expect(url.searchParams.get('startdatetime')).toBe('20260821000000'); // 85 days before 2026-11-14
   expect(url.searchParams.get('enddatetime')).toBe('20261113235959');
   expect(out.sources).toEqual({ gdelt_tv: 0, gdelt_doc: 2 });
 });
@@ -86,4 +86,33 @@ it('reports truncated when a source hit its cap', async () => {
   const out = await discoverPages({ feed: 'tv', person: CRAMER, period: { from: '2026-10-01', to: '2026-11-13' } }, net);
   expect(out.truncated).toBe(true);
   expect(out.pages).toHaveLength(250);
+});
+
+it('keeps the 10 second gap across separate discoverPages calls', async () => {
+  const net = fakeNetwork(() => ({ body: '{}' }), NOW);
+  const period = { from: '2025-01-01', to: '2026-11-13' };
+  await discoverPages({ feed: 'tv', person: CRAMER, period }, net);
+  await discoverPages({ feed: 'tv', person: CRAMER, period }, net);
+  expect(net.requests).toHaveLength(2);
+  expect(net.requests[1].at - net.requests[0].at).toBeGreaterThanOrEqual(10_000);
+});
+
+it('one failing source does not discard the pages of the others', async () => {
+  const net = fakeNetwork(
+    (url) =>
+      url.pathname.includes('/doc/')
+        ? { status: 429, body: discoveryFixture('doc-429.txt') }
+        : { body: JSON.stringify({ clips: [clip('CNBC', '2024-09-10', 'CNBC_A')] }) },
+    NOW,
+  );
+  const out = await discoverPages({ feed: 'tv', person: CRAMER, period: { from: '2024-09-01', to: '2026-11-13' } }, net);
+  expect(out.pages.length).toBeGreaterThan(0);
+  expect(out.sources.gdelt_tv).toBeGreaterThan(0);
+  expect(out.errors).toEqual([{ source: 'gdelt_doc', message: expect.stringContaining('429') }]);
+});
+
+it('a clean run has no errors', async () => {
+  const net = fakeNetwork(() => ({ body: '{}' }), NOW);
+  const out = await discoverPages({ feed: 'tv', person: CRAMER, period: { from: '2026-01-01', to: '2026-03-31' } }, net);
+  expect(out.errors).toEqual([]);
 });

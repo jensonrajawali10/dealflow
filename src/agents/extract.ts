@@ -18,8 +18,8 @@ import { readPage } from './page';
 import { normalizeForMatch, quoteInText } from './source-check';
 
 /**
- * A page to read. `publishedAt` is YYYY-MM-DD when discovery knows it. A page that arrives with its `text` (a TV caption
- * clip) is not fetched: that text is what the model reads and what quotes are checked against. `outlet` and `title`
+ * A page to read. `publishedAt` is YYYY-MM-DD when discovery knows it. A page on archive.org that arrives with its `text`
+ * (a TV caption clip) is not fetched (the `text` of any other host is ignored and the page is fetched and robots-checked): that text is what the model reads and what quotes are checked against. `outlet` and `title`
  * are what discovery knows about where it was published.
  */
 export type PageRef = { url: string; publishedAt?: string; text?: string; title?: string; outlet?: string };
@@ -188,7 +188,7 @@ export async function extractCalls(
       continue;
     }
     let page: { text: string; title: string | null };
-    if (ref.text !== undefined) {
+    if (ref.text !== undefined && isArchiveOrg(ref.url)) {
       page = { text: ref.text, title: ref.title ?? null }; // already in hand (a caption clip): not a site visit
     } else {
       const access = await canRead(ref.url);
@@ -196,7 +196,7 @@ export async function extractCalls(
         skip(access);
         continue;
       }
-      const got = await readPage(ref.url, { fetchImpl, sleep });
+      const got = await readPage(ref.url, { fetchImpl, sleep, allow: canRead }); // every redirect hop is checked too
       if (!got.ok) {
         skip(got.reason);
         continue;
@@ -339,14 +339,21 @@ export async function extractCalls(
 
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const MARKET_TERM = new RegExp(
-  `(?<![\\p{L}\\p{N}])(?:${SOURCES.marketTerms.map(escapeRegex).join('|')})(?![\\p{L}\\p{N}])`,
+  `(?<![\\p{L}\\p{N}])(?:${SOURCES.marketTerms.map(escapeRegex).join('|')})(?:es|s|ed|ing|d)?(?![\\p{L}\\p{N}])`,
   'iu',
 );
 
 function isArchiveOrg(url: string): boolean {
-  const host = new URL(url).hostname;
-  return host === 'archive.org' || host.endsWith('.archive.org');
+  try {
+    const host = new URL(url).hostname;
+    return host === 'archive.org' || host.endsWith('.archive.org');
+  } catch {
+    return false;
+  }
 }
+
+/** A page title on one line and at most 200 characters: it is text from the web that goes into the prompt. */
+const oneLine = (title: string) => title.replace(/\s+/g, ' ').trim().slice(0, 200);
 
 function mistakeBlock(mistakes: unknown[] | undefined): string {
   if (!mistakes || mistakes.length === 0) return '';
@@ -368,7 +375,7 @@ function userMessage(
     `Period: calls made from ${period.from} to ${period.to}`,
     `Page URL: ${ref.url}`,
     `Page date: ${ref.publishedAt ?? 'unknown'}`,
-    page.title ? `Page title: ${page.title}` : null,
+    page.title && oneLine(page.title) ? `Page title: ${oneLine(page.title)}` : null,
     '',
     '<page>',
     neutralisePageTags(cutPage(page.text, names, MODELS.maxPageChars)),

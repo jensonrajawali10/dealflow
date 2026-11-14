@@ -23,6 +23,8 @@ export type DiscoveryResult = {
   sources: Record<string, number>;
   /** A source hit its record cap and the period could not be split further, so some pages may be missing. */
   truncated: boolean;
+  /** Sources that failed (`gdelt_tv:<station>`, `gdelt_doc`) and why; the other sources' pages are still returned. */
+  errors: Array<{ source: string; message: string }>;
 };
 
 /** What a GDELT client call gives back. */

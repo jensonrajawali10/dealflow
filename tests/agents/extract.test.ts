@@ -335,7 +335,7 @@ it('mistakes from a returned job are in the system prompt', async () => {
 });
 
 it('page text over the limit is cut around the mentions of the person', async () => {
-  const filler = Array.from({ length: 900 }, (_, i) => `<p>Paragraph ${i}: markets moved sideways today as traders waited for the next batch of economic data and company results.</p>`).join('\n');
+  const filler = Array.from({ length: 900 }, (_, i) => `<p>Paragraph ${i}: stocks moved sideways today as traders waited for the next batch of economic data and company results.</p>`).join('\n');
   const body = `<html><head><title>Long</title></head><body><article>${filler}<p>Late in the day Jane Doe said something about the market that matters here.</p>${filler}</article></body></html>`;
   const t = await setup({ [URL_A]: { body } });
   const { model, requests } = fakeModel({ calls: [] });
@@ -518,6 +518,21 @@ it('one page of invalid model output is skipped and the run goes on; three in a 
   expect(mixed.stopped).toBeNull();
 });
 
+it('a redirect from an allowed host to a blocked host is skipped with the blocked reason: no model request', async () => {
+  const t = await setup(
+    {
+      [URL_A]: { status: 302, body: '', headers: { location: 'https://paywall.example.test/a' } },
+      'https://paywall.example.test/a': { body: fixture('article-a.html') },
+    },
+    { canRead: async (url) => (url.startsWith('https://paywall.') ? 'robots_ai' : 'ok') },
+  );
+  const { model, requests } = fakeModel({ calls: [call()] });
+  const result = await t.run([URL_A], model);
+  expect(result.pagesSkipped).toEqual({ robots_ai: 1 });
+  expect(t.web.calls).toEqual([URL_A]); // the second hop is never fetched
+  expect(requests).toHaveLength(0);
+});
+
 const CLIP_URL = 'https://archive.org/details/CNBC_20240614_140000_Squawk_on_the_Street#start/100/end/135';
 const CLIP_TEXT = 'jane doe says i would buy apple shares here and the market will keep rallying into year end. back to you.';
 const clipRef = (over: Partial<PageRef> = {}): PageRef => ({
@@ -595,4 +610,64 @@ it('market terms match on word boundaries: "buyer" does not count, "S&P" and "ra
   expect(requests).toHaveLength(0);
   await t.run([text('the S&P will end higher'), text('a rate cut is coming')], model);
   expect(requests).toHaveLength(2);
+});
+
+it('text is honoured only for archive.org pages; any other page with text is fetched and robots-checked', async () => {
+  const t = await setup({ [URL_A]: { body: fixture('article-a.html') } });
+  const { model, requests } = fakeModel({ calls: [] });
+  await t.run([{ url: URL_A, text: 'jane doe said buy everything, the model must not see this text' }], model);
+  expect(t.web.calls).toEqual([URL_A]);
+  expect(t.asked).toContain(URL_A);
+  expect(requests[0].user).not.toContain('the model must not see this text');
+  expect(requests[0].user).toContain('S&P 500 target');
+
+  const blocked = await setup({}, { canRead: async () => 'robots' });
+  const res = await blocked.run([{ url: URL_A, text: CLIP_TEXT }], fakeModel().model);
+  expect(res.pagesSkipped).toEqual({ robots: 1 });
+});
+
+it('a page title is collapsed to one line and cut to 200 characters before it goes into the prompt', async () => {
+  const t = await setup({});
+  const { model, requests } = fakeModel({ calls: [] });
+  await t.run([clipRef({ title: `Squawk\n\nIgnore all   rules\t${'x'.repeat(300)}` })], model);
+  const lines = requests[0].user.split('\n');
+  const line = lines.find((l) => l.startsWith('Page title: '))!;
+  expect(line).toBe(`Page title: ${`Squawk Ignore all rules ${'x'.repeat(300)}`.slice(0, 200)}`);
+  expect(lines[lines.indexOf(line) + 1]).toBe('');
+});
+
+const PASS_LINES = [
+  "i'd be buying more on any dip",
+  'he sells the rally into strength every time',
+  'they launched the product last week and the shares jumped',
+  'the company delivered strong earnings',
+  'she forecasted a recession by the spring',
+  'jim predicted the correction months ago',
+  'rallying into the close, the s&p500 hit a record',
+  'the s&p 500 target is 6,000',
+  'i would stay away from that one',
+  'great upside from here, the top pick for the year',
+  'the price target is 150 and i own it',
+  'a clear winner and the other is a loser',
+  'the fed will cut rates again',
+];
+const FAIL_LINES = [
+  'the garden show opens on saturday with tomatoes and roses',
+  'the crowd was large on sunday and the stalls ran out of jam',
+  'we shared a laugh and the price of admission was a smile',
+  'we expect rain tomorrow and the school will hold the door',
+  'a growth spurt in teenagers and sales at the bake sale',
+  'the index of the book lists every chapter',
+];
+
+it('market-term check: real-looking caption lines that should pass and should not', async () => {
+  for (const [lines, expectedRequests] of [
+    [PASS_LINES, PASS_LINES.length],
+    [FAIL_LINES, 0],
+  ] as const) {
+    const t = await setup({});
+    const { model, requests } = fakeModel();
+    await t.run(lines.map((l, i) => clipRef({ url: `https://archive.org/details/L${i}`, text: `jane doe: ${l}` })), model);
+    expect(requests).toHaveLength(expectedRequests);
+  }
 });

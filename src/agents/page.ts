@@ -1,12 +1,18 @@
 import { Readability } from '@mozilla/readability';
 import { parseHTML } from 'linkedom';
 import { isWebUrl } from '../core/calls';
+import type { Access } from '../discovery/robots';
 
 export type PageResult =
   | { ok: true; text: string; title: string | null }
-  | { ok: false; reason: `http_${number}` | 'network' | 'not_html' | 'too_short' | 'too_large' | 'blocked_host' };
+  | { ok: false; reason: `http_${number}` | 'network' | 'not_html' | 'too_short' | 'too_large' | 'blocked_host' | 'robots' | 'robots_ai' };
 
-export type PageDeps = { fetchImpl?: typeof fetch; sleep?: (ms: number) => Promise<void> };
+export type PageDeps = {
+  fetchImpl?: typeof fetch;
+  sleep?: (ms: number) => Promise<void>;
+  /** Asked for the URL of every hop, the first included; a hop it refuses ends the read with that reason. */
+  allow?: (url: string) => Promise<Access>;
+};
 
 const USER_AGENT = 'dealflow-research/0.1';
 const TIMEOUT_MS = 30_000;
@@ -19,7 +25,7 @@ const MAX_REDIRECTS = 5;
 /**
  * Fetches a web page and returns its main text (Mozilla Readability on a linkedom DOM). Only http(s) links to public
  * hosts are requested, and every redirect hop is checked the same way (followed by hand, at most 5). Failures:
- * `blocked_host` for a local or private address (see isBlockedHost), `network` for an unsupported scheme, a page that
+ * `blocked_host` for a local or private address (see isBlockedHost), `robots` / `robots_ai` when the `allow` hook refuses a hop, `network` for an unsupported scheme, a page that
  * can't be reached or too many redirects, `http_<status>` for an error status (a 429, a 5xx and a network error are
  * retried twice first), `not_html` for a file that isn't a web page, `too_large` for more than 5 MB (announced or
  * streamed; the rest is never read) and `too_short` for fewer than 500 characters of text. Never throws.
@@ -32,6 +38,10 @@ export async function readPage(url: string, deps: PageDeps = {}): Promise<PageRe
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     if (!isWebUrl(here)) return { ok: false, reason: 'network' };
     if (isBlockedHost(new URL(here).hostname)) return { ok: false, reason: 'blocked_host' };
+    if (deps.allow) {
+      const access = await deps.allow(here);
+      if (access !== 'ok') return { ok: false, reason: access };
+    }
     const got = await fetchHop(here, fetchImpl, sleep);
     if (!got.res) return got.failure;
     const { res } = got;

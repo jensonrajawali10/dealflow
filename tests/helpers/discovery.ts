@@ -4,7 +4,7 @@ import { expect } from 'vitest';
 /** A saved response under tests/fixtures/discovery. */
 export const discoveryFixture = (name: string) => readFileSync(`tests/fixtures/discovery/${name}`, 'utf8');
 
-export type Reply = { status?: number; body: string } | Error;
+export type Reply = { status?: number; body: string; headers?: Record<string, string> } | Error;
 
 /**
  * A fake clock plus a fetch that records every request with the clock's time. `sleep` advances the clock, so the gaps
@@ -20,7 +20,7 @@ export function fakeNetwork(answer: (url: URL, n: number) => Reply, start = new 
     requests.push({ url, at: clock });
     const r = answer(url, requests.length);
     if (r instanceof Error) throw r;
-    return new Response(r.body, { status: r.status ?? 200 });
+    return new Response(r.body, { status: r.status ?? 200, headers: r.headers });
   }) as typeof fetch;
   return {
     fetchImpl,

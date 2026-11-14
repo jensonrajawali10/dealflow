@@ -21,8 +21,8 @@ export const SOURCES = {
     { id: 'FBC', name: 'Fox Business', from: '2012-08-20', to: '2024-10-10' },
   ] satisfies Station[],
 
-  /** The GDELT DOC 2.0 API (news articles) only reaches back about 3 months. */
-  docWindowDays: 90,
+  /** The GDELT DOC 2.0 API (news articles) only reaches back about 3 months; ask for the last 85 days to stay inside. */
+  docWindowDays: 85,
   /** Most records one call returns: 3,000 clips (TV, ClipGallery) and 250 articles (DOC, ArtList). */
   tvMaxRecords: 3000,
   docMaxRecords: 250,
@@ -53,16 +53,18 @@ export const SOURCES = {
   robotsAgent: 'dealflow-research',
 
   /**
-   * A page must use at least one of these (English, lower case, matched on word boundaries) before it is sent to the
-   * model; a page that talks about nothing to do with markets costs no request.
+   * A page must use at least one of these (English, lower case, matched on word boundaries, with an ending of s, es, ed,
+   * ing or d allowed: "buy" also matches "buys", "buying", "launched") before it is sent to the model; a page that
+   * talks about nothing to do with markets costs no request. Words that nearly any news page uses (market, price,
+   * share, growth, sales, index, expect, hold) are left out on purpose.
    */
   marketTerms: [
-    'buy', 'buying', 'bought', 'sell', 'selling', 'sold', 'hold', 'bullish', 'bearish', 'overweight', 'underweight',
-    'outperform', 'underperform', 'upgrade', 'downgrade', 'target', 'targets', 'forecast', 'forecasts', 'predict',
-    'expect', 'expects', 'expected', 'stock', 'stocks', 'share', 'shares', 'equity', 'equities', 's&p', 'nasdaq',
-    'dow', 'index', 'rally', 'selloff', 'correction', 'recession', 'earnings', 'revenue', 'guidance', 'profit',
-    'margin', 'valuation', 'inflation', 'rates', 'rate cut', 'fed', 'federal reserve', 'yield', 'bond', 'bonds',
-    'dividend', 'ipo', 'launch', 'deliver', 'deliveries', 'sales', 'growth', 'price', 'invest', 'investors',
-    'portfolio', 'market', 'markets', 'bitcoin', 'oil', 'gold',
+    'buy', 'bought', 'sell', 'sold', 'own', 'avoid', 'stay away', 'bullish', 'bearish', 'overweight', 'underweight',
+    'outperform', 'underperform', 'upgrade', 'upgrading', 'downgrade', 'downgrading', 'upside', 'downside', 'winner',
+    'loser', 'top pick', 'target', 'price target', 'forecast', 'predict', 'stock', 'shares', 'equity', 'equities',
+    's&p', 's&p500', 'sp500', 'nasdaq', 'dow', 'rally', 'rallies', 'rallied', 'rallying', 'selloff', 'correction',
+    'bull market', 'bear market', 'recession', 'earnings', 'revenue', 'guidance', 'profit', 'margin', 'valuation',
+    'inflation', 'rates', 'rate cut', 'rate hike', 'fed', 'federal reserve', 'yield', 'bond', 'dividend', 'ipo',
+    'launch', 'deliver', 'deliveries', 'invest', 'investor', 'portfolio', 'bitcoin', 'oil', 'gold',
   ],
 } as const;

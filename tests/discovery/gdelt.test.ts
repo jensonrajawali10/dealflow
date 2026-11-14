@@ -184,3 +184,44 @@ it('builds the DOC query and turns articles into pages without text', async () =
   });
   expect(pages[0]).not.toHaveProperty('text');
 });
+
+it('writes the query with %20 for spaces, as in the recipe verified live', async () => {
+  const net = fakeNetwork(() => ({ body: '{}' }));
+  const gdelt = createGdeltClient(net);
+  await gdelt.tvClips({ station: CNBC, phrases: ['Jim Cramer'], from: '2014-03-03', to: '2014-03-09' });
+  expect(net.requests[0].url.href).toBe(
+    'https://api.gdeltproject.org/api/v2/tv/tv?query=%22Jim%20Cramer%22%20station%3ACNBC&mode=ClipGallery&format=json&maxrecords=3000&startdatetime=20140303040000&enddatetime=20140310050000',
+  );
+  await gdelt.articles({ phrases: ['Jim Cramer'], from: '2026-11-01', to: '2026-11-13' });
+  expect(net.requests[1].url.href).toBe(
+    'https://api.gdeltproject.org/api/v2/doc/doc?query=%22Jim%20Cramer%22&mode=ArtList&format=json&maxrecords=250&sort=DateAsc&startdatetime=20261101000000&enddatetime=20261113235959',
+  );
+});
+
+const articlesBody = (n: number, day: string) =>
+  JSON.stringify({
+    articles: Array.from({ length: n }, (_, i) => ({
+      url: `https://news.example.test/${day}/${i}`,
+      title: `Story ${i}`,
+      seendate: `${day.replaceAll('-', '')}T120000Z`,
+    })),
+  });
+
+it('splits the DOC period in halves when the 250 cap is hit, down to single days', async () => {
+  const net = fakeNetwork((url) => {
+    const start = ymd(url.searchParams.get('startdatetime'));
+    const end = ymd(url.searchParams.get('enddatetime'));
+    return { body: articlesBody(start === end ? 1 : 250, start) };
+  });
+  const { pages, truncated } = await createGdeltClient(net).articles({ phrases: NAMES, from: '2026-11-01', to: '2026-11-04' });
+  expect(net.requests).toHaveLength(7);
+  expect(truncated).toBe(false);
+  expect(pages.map((p) => p.publishedAt).sort()).toEqual(['2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04']);
+});
+
+it('a single DOC day that still hits the cap keeps its articles and reports truncated', async () => {
+  const net = fakeNetwork(() => ({ body: articlesBody(250, '2026-11-01') }));
+  const { pages, truncated } = await createGdeltClient(net).articles({ phrases: NAMES, from: '2026-11-01', to: '2026-11-01' });
+  expect(truncated).toBe(true);
+  expect(pages).toHaveLength(250);
+});

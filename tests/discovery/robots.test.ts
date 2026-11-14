@@ -99,3 +99,51 @@ it('real robots.txt files: CNBC and Business Insider opt out of AI agents, a pla
   expect(await canRead('https://www.python.org/about/')).toBe('ok');
   expect(await canRead('https://www.python.org/webstats/x')).toBe('robots');
 });
+
+it('a private or local host triggers no fetch at all', async () => {
+  const { canRead, net } = checker({});
+  for (const url of ['http://localhost/a', 'https://127.0.0.1/a', 'https://10.0.0.5/a', 'http://[::1]/a', 'https://printer.local/a']) {
+    expect(await canRead(url)).toBe('robots');
+  }
+  expect(net.requests).toHaveLength(0);
+});
+
+it('follows robots.txt redirects by hand (at most 5) and refuses a hop to a private host', async () => {
+  const redirect = (to: string): Reply => ({ status: 302, body: '', headers: { location: to } });
+  const { canRead, net } = checker({
+    'https://a.test': redirect('https://www.a.test/robots.txt'),
+    'https://www.a.test': txt('User-agent: *\nDisallow: /x'),
+    'https://evil.test': redirect('http://127.0.0.1/robots.txt'),
+    'http://127.0.0.1': txt('User-agent: *\nAllow: /'),
+    'https://loop.test': redirect('https://loop.test/robots.txt'),
+  });
+  expect(await canRead('https://a.test/x')).toBe('robots');
+  expect(await canRead('https://a.test/y')).toBe('ok');
+  expect(await canRead('https://evil.test/a')).toBe('robots');
+  expect(net.requests.some((r) => r.url.hostname === '127.0.0.1')).toBe(false);
+  expect(await canRead('https://loop.test/a')).toBe('robots'); // more than 5 hops
+  expect(net.requests.filter((r) => r.url.hostname === 'loop.test')).toHaveLength(6);
+});
+
+it('reads at most 500 KB of robots.txt', async () => {
+  const filler = '# padding\n'.repeat(60_000); // 600 KB
+  const { canRead } = checker({ 'https://big.test': txt(`${filler}User-agent: *\nDisallow: /late`) });
+  expect(await canRead('https://big.test/late')).toBe('ok'); // the rule sits past the cap
+});
+
+it('a Crawl-delay or other directive between two User-agent lines does not merge the groups', async () => {
+  const { canRead } = checker({
+    'https://g.test': txt(['User-agent: *', 'Crawl-delay: 5', 'User-agent: GPTBot', 'Disallow: /'].join('\n')),
+  });
+  expect(await canRead('https://g.test/a')).toBe('robots_ai'); // merged, it would have been a plain robots block
+});
+
+it('for an http URL it tries http robots.txt first, then https', async () => {
+  const t = checker({ 'http://h.test': txt('User-agent: *\nDisallow: /x') });
+  expect(await t.canRead('http://h.test/x')).toBe('robots');
+  expect(t.net.requests.map((r) => r.url.href)).toEqual(['http://h.test/robots.txt']);
+
+  const u = checker({ 'http://i.test': new Error('refused'), 'https://i.test': txt('User-agent: *\nDisallow: /x') });
+  expect(await u.canRead('http://i.test/x')).toBe('robots');
+  expect(u.net.requests.map((r) => r.url.href)).toEqual(['http://i.test/robots.txt', 'https://i.test/robots.txt']);
+});
