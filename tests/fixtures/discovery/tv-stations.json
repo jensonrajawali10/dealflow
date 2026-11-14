@@ -1,0 +1,28 @@
+{
+ "station_details": [
+  {
+   "StationID": "BLOOMBERG",
+   "Description": "Bloomberg",
+   "Market": "National",
+   "Network": "BLOOMBERG",
+   "StartDate": "20131205T000000Z",
+   "EndDate": "20241010T235959Z"
+  },
+  {
+   "StationID": "CNBC",
+   "Description": "CNBC",
+   "Market": "National",
+   "Network": "CNBC",
+   "StartDate": "20090702T000000Z",
+   "EndDate": "20241009T235959Z"
+  },
+  {
+   "StationID": "FBC",
+   "Description": "FOX Business",
+   "Market": "National",
+   "Network": "FBC",
+   "StartDate": "20120820T000000Z",
+   "EndDate": "20241010T235959Z"
+  }
+ ]
+}

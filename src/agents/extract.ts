@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { eq, like } from 'drizzle-orm';
 import { z } from 'zod';
 import { MODELS } from '../../config/models';
+import { SOURCES } from '../../config/sources';
 import { archiveUrl } from '../core/archive';
 import { resolveAsset } from '../core/assets';
 import { countSentences, MAX_EXCERPT_SENTENCES } from '../core/calls';
@@ -9,14 +10,19 @@ import { insertDraft, type NewDraft } from '../core/drafts';
 import { normalizeName, type PersonConfig } from '../core/people';
 import { CONFIDENCES, type Confidence } from '../core/types';
 import type { Db } from '../db/client';
+import { createRobotsChecker, type Access } from '../discovery/robots';
 import { draft, person } from '../db/schema';
 import type { RequestBudget } from './budget';
 import { ModelAuthError, ModelOutputError, RateLimitedError, type ExtractionModel } from './model';
 import { readPage } from './page';
 import { normalizeForMatch, quoteInText } from './source-check';
 
-/** A page to read. `publishedAt` is YYYY-MM-DD when discovery knows it. */
-export type PageRef = { url: string; publishedAt?: string };
+/**
+ * A page to read. `publishedAt` is YYYY-MM-DD when discovery knows it. A page that arrives with its `text` (a TV caption
+ * clip) is not fetched: that text is what the model reads and what quotes are checked against. `outlet` and `title`
+ * are what discovery knows about where it was published.
+ */
+export type PageRef = { url: string; publishedAt?: string; text?: string; title?: string; outlet?: string };
 
 /**
  * What a feed's `toDraft` gives for one call the model returned. It is a draft's call fields, plus the ticker and/or
@@ -45,15 +51,17 @@ export type ExtractDeps = {
   fetchImpl?: typeof fetch;
   /** Archives a page and returns the snapshot URL; Save Page Now by default. */
   archive?: (url: string) => Promise<string>;
+  /** Whether robots.txt lets this collector read a URL; the host's robots.txt by default (see src/discovery/robots.ts). */
+  canRead?: (url: string) => Promise<Access>;
   sleep?: (ms: number) => Promise<void>;
   /** The clock: a call can't have been made after it. */
   now?: () => Date;
 };
 
 export type ExtractSummary = {
-  /** Pages fetched and readable (a page that mentions nobody of interest counts as read). */
+  /** Pages fetched and readable, or given with its text (a page that mentions nobody of interest counts as read). */
   pagesRead: number;
-  /** Pages not sent to the model, by reason: already_done, no_mention, archive_failed, bad_output, http_<status>, ... */
+  /** Pages not sent to the model, by reason: already_done, robots, robots_ai, no_mention, no_market_term, archive_failed, bad_output, http_<status>, ... */
   pagesSkipped: Record<string, number>;
   /** Drafts stored, auto-rejected ones included. */
   drafts: number;
@@ -128,6 +136,7 @@ export async function extractCalls(
   const deps = args.deps ?? {};
   const fetchImpl = deps.fetchImpl ?? fetch;
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const canRead = deps.canRead ?? createRobotsChecker({ fetchImpl }).canRead;
   const capture = deps.archive ?? ((url: string) => archiveUrl(url, fetchImpl, sleep));
   const today = (deps.now ?? (() => new Date()))().toISOString().slice(0, 10);
 
@@ -178,15 +187,30 @@ export async function extractCalls(
       skip('already_done');
       continue;
     }
-    const page = await readPage(ref.url, { fetchImpl, sleep });
-    if (!page.ok) {
-      skip(page.reason);
-      continue;
+    let page: { text: string; title: string | null };
+    if (ref.text !== undefined) {
+      page = { text: ref.text, title: ref.title ?? null }; // already in hand (a caption clip): not a site visit
+    } else {
+      const access = await canRead(ref.url);
+      if (access !== 'ok') {
+        skip(access);
+        continue;
+      }
+      const got = await readPage(ref.url, { fetchImpl, sleep });
+      if (!got.ok) {
+        skip(got.reason);
+        continue;
+      }
+      page = { text: got.text, title: got.title };
     }
     summary.pagesRead++;
     const haystack = normalizeName(page.text);
     if (!labels.some((label) => haystack.includes(label))) {
       skip('no_mention');
+      continue;
+    }
+    if (!MARKET_TERM.test(page.text)) {
+      skip('no_market_term');
       continue;
     }
 
@@ -260,7 +284,7 @@ export async function extractCalls(
         sourceUrl: ref.url,
         source: {
           ...sourceFields,
-          outlet: sourceFields?.outlet ?? new URL(ref.url).hostname,
+          outlet: ref.outlet ?? sourceFields?.outlet ?? new URL(ref.url).hostname,
           publishedAt: new Date(`${call.madeAt}T16:00:00Z`),
           excerpt: hit.span ?? call.quote, // the page's own wording when the quote was found
         },
@@ -280,8 +304,12 @@ export async function extractCalls(
     let archivedUrl: string | undefined;
     if (toStore.some((d) => d.status === 'pending')) {
       try {
-        if (archives++ > 0) await sleep(ARCHIVE_GAP_MS);
-        archivedUrl = await capture(ref.url);
+        if (isArchiveOrg(ref.url)) {
+          archivedUrl = ref.url; // a page on archive.org is its own archived copy
+        } else {
+          if (archives++ > 0) await sleep(ARCHIVE_GAP_MS);
+          archivedUrl = await capture(ref.url);
+        }
         archiveFailuresInARow = 0;
       } catch (err) {
         skip('archive_failed');
@@ -307,6 +335,17 @@ export async function extractCalls(
   }
   summary.nextPage = pages.length;
   return summary;
+}
+
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const MARKET_TERM = new RegExp(
+  `(?<![\\p{L}\\p{N}])(?:${SOURCES.marketTerms.map(escapeRegex).join('|')})(?![\\p{L}\\p{N}])`,
+  'iu',
+);
+
+function isArchiveOrg(url: string): boolean {
+  const host = new URL(url).hostname;
+  return host === 'archive.org' || host.endsWith('.archive.org');
 }
 
 function mistakeBlock(mistakes: unknown[] | undefined): string {

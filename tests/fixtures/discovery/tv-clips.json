@@ -1,0 +1,37 @@
+{
+ "query_details": {
+  "title": "&quot;jim cramer&quot; station:CNBC"
+ },
+ "clips": [
+  {
+   "preview_url": "https://archive.org/details/CNBC_20140305_140000_Squawk_on_the_Street#start/2873/end/2908",
+   "ia_show_id": "CNBC_20140305_140000_Squawk_on_the_Street",
+   "date": "2014-03-05T14:48:08Z",
+   "station": "CNBC",
+   "show": "Squawk on the Street",
+   "show_date": "2014-03-05T14:00:00Z",
+   "preview_thumb": "https://archive.org/download/CNBC_20140305_140000_Squawk_on_the_Street/CNBC_20140305_140000_Squawk_on_the_Street.thumbs/CNBC_20140305_140000_Squawk_on_the_Street_002865.jpg",
+   "snippet": "very much involved in the future of that country. back to you. that's something the market's going to have to balance over time, jim, thank you for that jim maceda in moscow. when we come back stop trading with jim cramer."
+  },
+  {
+   "preview_url": "https://archive.org/details/CNBC_20140307_000000_The_Kudlow_Report#start/1241/end/1276",
+   "ia_show_id": "CNBC_20140307_000000_The_Kudlow_Report",
+   "date": "2014-03-07T00:20:56Z",
+   "station": "CNBC",
+   "show": "The Kudlow Report",
+   "show_date": "2014-03-07T00:00:00Z",
+   "preview_thumb": "https://archive.org/download/CNBC_20140307_000000_The_Kudlow_Report/CNBC_20140307_000000_The_Kudlow_Report.thumbs/CNBC_20140307_000000_The_Kudlow_Report_001216.jpg",
+   "snippet": "it's in seattle. it is a tech-ish type company, a survivor of the first internet stock boom. andç if i told you it was the biggest online retailer out there -- even i would know it's amazon. by the way, jim cramer and i"
+  },
+  {
+   "preview_url": "https://archive.org/details/CNBC_20140306_230000_Mad_Money#start/548/end/583",
+   "ia_show_id": "CNBC_20140306_230000_Mad_Money",
+   "date": "2014-03-06T23:09:23Z",
+   "station": "CNBC",
+   "show": "Mad Money",
+   "show_date": "2014-03-06T23:00:00Z",
+   "preview_thumb": "https://archive.org/download/CNBC_20140306_230000_Mad_Money/CNBC_20140306_230000_Mad_Money.thumbs/CNBC_20140306_230000_Mad_Money_000526.jpg",
+   "snippet": "thoughts on the philip morris -- i don't think they'll be players. i'm not a big fan of morris. i get my stuff from mainstreet.com. because he's done the best work i know on marijuana. they write about it every single day. i tweet a look @jim cramer, but"
+  }
+ ]
+}

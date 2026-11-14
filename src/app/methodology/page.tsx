@@ -195,7 +195,9 @@ export default function Methodology() {
           </>
         )}
         . Other calls come from public statements, each with a source link and an archived copy. If the original link
-        stops working, the page falls back to the archived copy.
+        stops working, the page falls back to the archived copy. Television captions and news search: the{' '}
+        <a href="https://www.gdeltproject.org/" rel="noreferrer">GDELT Project</a> (https://www.gdeltproject.org/), from
+        the Internet Archive’s TV News Archive.
       </p>
 
       <h2 id="corrections">Corrections</h2>

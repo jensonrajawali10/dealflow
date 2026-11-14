@@ -81,7 +81,7 @@ function fakeModel(...outputs: Scripted[]) {
   return { model, requests };
 }
 
-async function setup(pages: Record<string, Answer>, opts: { cap?: number; archiveFails?: (url: string, n: number) => boolean } = {}) {
+async function setup(pages: Record<string, Answer>, opts: { cap?: number; archiveFails?: (url: string, n: number) => boolean; canRead?: (url: string) => Promise<'ok' | 'robots' | 'robots_ai'> } = {}) {
   const db = await createTestDb();
   await db.insert(person).values({ slug: JANE.slug, name: JANE.name, group: 'strategist' });
   const [{ id: jobId }] = await db.insert(job).values({ feed: 'strategist', year: 2024 }).returning();
@@ -96,7 +96,12 @@ async function setup(pages: Record<string, Answer>, opts: { cap?: number; archiv
     if (opts.archiveFails?.(url, archived.length)) throw new Error(`Save Page Now failed for ${url}`);
     return `https://web.archive.org/web/20240601000000/${url}`;
   };
-  const deps = { fetchImpl: web.fetchImpl, archive, sleep: async (ms: number) => void sleeps.push(ms) };
+  const asked: string[] = [];
+  const canRead = async (url: string) => {
+    asked.push(url);
+    return opts.canRead ? opts.canRead(url) : 'ok';
+  };
+  const deps = { fetchImpl: web.fetchImpl, archive, canRead, sleep: async (ms: number) => void sleeps.push(ms) };
   const budget = new RequestBudget(opts.cap ?? 100, 0);
   const run = (pagesToRead: (string | PageRef)[], model: ExtractionModel, extra: { mistakes?: unknown[]; budget?: RequestBudget } = {}) =>
     extractCalls(
@@ -119,7 +124,7 @@ async function setup(pages: Record<string, Answer>, opts: { cap?: number; archiv
       .from(draft)
       .innerJoin(source, eq(source.id, draft.sourceId))
       .orderBy(asc(draft.id));
-  return { db, run, rows, web, archived, sleeps, budget, jobId, spx, aapl };
+  return { db, run, rows, web, archived, sleeps, asked, budget, jobId, spx, aapl };
 }
 
 const ARTICLES: Record<string, Answer> = {
@@ -511,4 +516,83 @@ it('one page of invalid model output is skipped and the run goes on; three in a 
   const v = await setup(ARTICLES);
   const mixed = await v.run([URL_A, URL_B, URL_C], fakeModel(bad, bad, { calls: [] }, bad).model);
   expect(mixed.stopped).toBeNull();
+});
+
+const CLIP_URL = 'https://archive.org/details/CNBC_20240614_140000_Squawk_on_the_Street#start/100/end/135';
+const CLIP_TEXT = 'jane doe says i would buy apple shares here and the market will keep rallying into year end. back to you.';
+const clipRef = (over: Partial<PageRef> = {}): PageRef => ({
+  url: CLIP_URL,
+  publishedAt: '2024-06-14',
+  text: CLIP_TEXT,
+  title: 'Squawk on the Street',
+  outlet: 'CNBC',
+  ...over,
+});
+const CLIP_QUOTE = 'i would buy apple shares here and the market will keep rallying into year end.';
+
+it('a page that arrives with its text is not fetched; its quote is checked against that text; the outlet is the source outlet', async () => {
+  const t = await setup({});
+  const { model, requests } = fakeModel({ calls: [call({ quote: CLIP_QUOTE, asset_name: null, ticker: 'AAPL' })] });
+  const result = await t.run([clipRef()], model);
+
+  expect(result).toMatchObject({ pagesRead: 1, drafts: 1, autoRejected: 0, stopped: null });
+  expect(t.web.calls).toEqual([]);
+  expect(t.asked).toEqual([]); // a clip is not fetched from a site, so robots.txt does not apply
+  expect(requests[0].user).toContain('Page title: Squawk on the Street');
+  expect(requests[0].user).toContain(CLIP_TEXT);
+  const [row] = await t.rows();
+  expect(row.d).toMatchObject({ status: 'pending', assetId: t.aapl.id });
+  expect(row.d.fetchedTextSnippet).toContain('i would buy apple shares');
+  expect(row.s).toMatchObject({ url: CLIP_URL, outlet: 'CNBC', excerpt: CLIP_QUOTE });
+});
+
+it('a quote that is not in the given text is auto_rejected', async () => {
+  const t = await setup({});
+  const { model } = fakeModel({ calls: [call({ quote: 'i would sell apple shares here and now before it falls', ticker: 'AAPL' })] });
+  const result = await t.run([clipRef()], model);
+  expect(result).toMatchObject({ drafts: 1, autoRejected: 1 });
+});
+
+it('an archive.org URL is its own archived copy: it is not sent to Save Page Now', async () => {
+  const t = await setup({});
+  const { model } = fakeModel({ calls: [call({ quote: CLIP_QUOTE, ticker: 'AAPL' })] });
+  await t.run([clipRef()], model);
+  expect(t.archived).toEqual([]);
+  expect(t.sleeps).toEqual([]);
+  const [row] = await t.rows();
+  expect(row.s.archivedUrl).toBe(CLIP_URL);
+});
+
+it('pages that robots.txt blocks are skipped with the reason, with no fetch and no model request', async () => {
+  const t = await setup(ARTICLES, { canRead: async (url) => (url === URL_A ? 'robots' : url === URL_B ? 'robots_ai' : 'ok') });
+  const { model, requests } = fakeModel({ calls: [call({ quote: QUOTE_OIL })] });
+  const result = await t.run([URL_A, URL_B, URL_C], model);
+  expect(result.pagesSkipped).toEqual({ robots: 1, robots_ai: 1 });
+  expect(result.pagesRead).toBe(1);
+  expect(t.web.calls).toEqual([URL_C]);
+  expect(requests).toHaveLength(1);
+  expect(t.budget.used).toBe(1);
+});
+
+it('a page with no market term is skipped with no model request', async () => {
+  const quiet = `<!doctype html><html><head><title>Garden news</title></head><body><article><h1>Spring planting</h1>
+<p>Jane Doe of Example Securities opened the village garden show on Saturday with a short speech about tomatoes, roses and the volunteers who tend the plots every week of the year, from the first frost until the last harvest supper in the hall.</p>
+<p>The show runs until Sunday evening and visitors can walk the paths, taste the jams, pick up seedlings from the stalls by the gate and vote for their favourite flower bed in the contest the committee has organised for the second year running.</p>
+<p>Organisers thank the council, the local school, the bakery and all the neighbours who lent chairs, tables and a great deal of their time to make the weekend work for everybody who came along.</p></article></body></html>`;
+  const t = await setup({ 'https://wire.example.test/garden': { body: quiet } });
+  const { model, requests } = fakeModel({ calls: [] });
+  const result = await t.run(['https://wire.example.test/garden'], model);
+  expect(result.pagesSkipped).toEqual({ no_market_term: 1 });
+  expect(requests).toHaveLength(0);
+  expect(t.budget.used).toBe(0);
+});
+
+it('market terms match on word boundaries: "buyer" does not count, "S&P" and "rate cut" do', async () => {
+  const t = await setup({});
+  const { model, requests } = fakeModel({ calls: [] });
+  const text = (body: string) => clipRef({ url: `https://archive.org/details/X_${body.length}`, text: `jane doe said ${body} on friday morning` });
+  await t.run([text('the buyer was a landscaper')], model);
+  expect(requests).toHaveLength(0);
+  await t.run([text('the S&P will end higher'), text('a rate cut is coming')], model);
+  expect(requests).toHaveLength(2);
 });
