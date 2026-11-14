@@ -5,10 +5,13 @@ import { callSchema, DAY_PATTERN, sharedFields } from './common';
 
 const assets = readAssetsConfig();
 const nameBySlug = new Map(assets.map((a) => [a.slug, a.name]));
+const prompt = readFileSync(new URL('./prompts/strategist.md', import.meta.url), 'utf8');
+/** The list the prompt ends on: one line per config asset. */
+const assetList = assets.map((a) => `${a.slug}: ${a.name} (${a.type})`).join('\n');
 
 export const strategistSpec: FeedSpec = {
   feed: 'strategist',
-  system: readFileSync(new URL('./prompts/strategist.md', import.meta.url), 'utf8'),
+  system: `${prompt.trimEnd()}\n${assetList}\n`,
   callSchema: callSchema({
     properties: {
       asset_slug: { type: 'string', enum: assets.map((a) => a.slug) },
@@ -20,13 +23,17 @@ export const strategistSpec: FeedSpec = {
   }),
   toDraft(input): DraftFields {
     const c = input as { asset_slug: string; target_value?: number; deadline?: string; is_revision?: boolean };
+    const shared = sharedFields(input);
+    // A target can't be scored without its number or its date, whatever the model made of it.
+    const incomplete = c.target_value === undefined ? 'vague' : c.deadline === undefined ? 'untestable' : undefined;
     return {
-      ...sharedFields(input),
+      ...shared,
       type: 'target',
       assetName: nameBySlug.get(c.asset_slug), // resolveAsset matches config assets by exact name
       targetValue: c.target_value,
       deadline: c.deadline,
       agentNotes: c.is_revision === true ? 'model: revision' : undefined,
+      notScorableReason: shared.notScorableReason ?? incomplete,
     };
   },
 };

@@ -13,7 +13,8 @@ What does not count:
 
 Fields:
 - ticker: the stock or ETF ticker in capitals, when the page gives it or the company is certain. Leave it out when you are not sure of it.
-- company: the name of the company or asset as the page writes it. Give at least one of ticker and company for every call; a call with neither cannot be matched to an asset.
+- company: the name of the company or asset, copied as the page words it. Give at least one of ticker and company for every call; a call with neither cannot be matched to an asset.
+- Never guess an asset the page does not name. When the page does not say which stock, ETF or market asset a statement is about, the statement is not a call.
 - direction: bullish, bearish or hold, by the lists above.
 - made_at: the date the segment aired, if the page says it; otherwise the page's publication date.
 - confidence: high when the person's words and the asset are plain, medium when the side or the asset needed some interpretation, low when you are unsure.

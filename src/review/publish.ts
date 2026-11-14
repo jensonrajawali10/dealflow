@@ -125,6 +125,13 @@ const REQUIRED_BY_TYPE = {
   target: ['targetValue', 'deadline'],
   claim: ['claimText', 'resolutionTest', 'deadline'],
 } as const satisfies Record<CallType, readonly string[]>;
+/** The same for a draft with a not-scorable reason (ruling R3-31): it is shown, never scored, so only a claim's text is needed. */
+const REQUIRED_WHEN_NOT_SCORABLE = {
+  stance: [],
+  trade: [],
+  target: [],
+  claim: ['claimText'],
+} as const satisfies Record<CallType, readonly string[]>;
 
 function missingFields(row: DraftRow, src: Partial<SourceRow>): string[] {
   const blank = (v: unknown) => v === null || v === undefined || (typeof v === 'string' && v.trim() === '');
@@ -132,7 +139,8 @@ function missingFields(row: DraftRow, src: Partial<SourceRow>): string[] {
   if (row.type === null) missing.push('type');
   if (row.madeAt === null) missing.push('madeAt');
   if (row.type !== null) {
-    for (const k of REQUIRED_BY_TYPE[row.type]) if (blank(row[k])) missing.push(k);
+    const required = blank(row.notScorableReason) ? REQUIRED_BY_TYPE : REQUIRED_WHEN_NOT_SCORABLE;
+    for (const k of required[row.type]) if (blank(row[k])) missing.push(k);
   }
   for (const k of ['url', 'archivedUrl', 'excerpt', 'publishedAt'] as const) if (blank(src[k])) missing.push(`source.${k}`);
   return missing;
@@ -154,8 +162,9 @@ async function findExisting(tx: Conn, c: NewCall): Promise<{ id: number; sourceP
   if (!MERGED_TYPES.includes(c.type)) return null;
   let same: SQL | undefined;
   if (c.type === 'stance') same = sameOrNull(call.direction, c.direction);
-  else if (c.type === 'target') same = and(eq(call.targetValue, c.targetValue!), eq(call.deadline, c.deadline!));
-  else if (c.claimTopic !== undefined) same = and(eq(call.claimTopic, c.claimTopic), eq(call.deadline, c.deadline!));
+  // A not-scorable target may have no value or deadline, and a not-scorable claim no deadline: none then matches none.
+  else if (c.type === 'target') same = and(sameOrNull(call.targetValue, c.targetValue), sameOrNull(call.deadline, c.deadline));
+  else if (c.claimTopic !== undefined) same = and(eq(call.claimTopic, c.claimTopic), sameOrNull(call.deadline, c.deadline));
   else return null; // a claim without a topic has nothing to match on
   const near = await tx
     .select({ id: call.id, madeAt: call.madeAt, sourcePublishedAt: source.publishedAt })

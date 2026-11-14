@@ -11,7 +11,7 @@ import { createTestDb } from '../helpers/db';
 import { pagesFetch } from '../helpers/agents';
 
 const page = (name: string) => readFileSync(`tests/fixtures/feeds/tv/${name}`, 'utf8');
-const URL = (n: string) => `https://network.example.test/${n}`;
+const pageUrl = (n: string) => `https://network.example.com/${n}`;
 
 const MAX: PersonConfig = {
   slug: 'max-roe',
@@ -24,7 +24,7 @@ const MAX: PersonConfig = {
 };
 
 const PAGES = Object.fromEntries(
-  ['recap', 'general', 'company', 'conditional'].map((n) => [URL(n), { body: page(`${n}.html`) }]),
+  ['recap', 'general', 'company', 'conditional'].map((n) => [pageUrl(n), { body: page(`${n}.html`) }]),
 );
 
 const call = (over: Record<string, unknown> = {}) => ({
@@ -72,7 +72,7 @@ async function run(pageName: string, calls: unknown[], period = tvPeriods(2025)[
       person: MAX,
       period,
       jobId,
-      pages: [{ url: URL(pageName) }],
+      pages: [{ url: pageUrl(pageName) }],
       model,
       budget: new RequestBudget(10, 0),
       deps: { fetchImpl: web.fetchImpl, archive: async (u) => `https://web.archive.org/web/2025/${u}`, sleep: async () => {} },

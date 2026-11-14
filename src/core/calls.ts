@@ -86,6 +86,11 @@ const REQUIRED_BY_TYPE: Record<CallType, CallField[]> = {
   target: ['targetValue', 'deadline'],
   claim: ['claimText', 'resolutionTest', 'deadline'],
 };
+/**
+ * What a call with a not-scorable reason needs (ruling R3-31): it is stored and shown but never scored, so a vague
+ * target needs no number or deadline, and a claim only what was said.
+ */
+const REQUIRED_WHEN_NOT_SCORABLE: Record<CallType, CallField[]> = { stance: [], trade: [], target: [], claim: ['claimText'] };
 /** Call types threaded per person and asset. A claim threads per person and claim topic instead. */
 const ASSET_THREADED_TYPES: readonly CallType[] = ['stance', 'trade', 'target'];
 /** Fields that decide a call's thread and its place in it. */
@@ -231,7 +236,8 @@ function validateFields(c: PatchedFields): asserts c is ValidFields {
   if (c.deadlineMoved === null) unset.push('deadlineMoved');
   if (unset.length > 0) throw new CallValidationError(`A call needs ${unset.join(', ')}`);
   const type = c.type as CallType;
-  const missing = REQUIRED_BY_TYPE[type].filter((k) => isBlank(c[k]));
+  const required = isBlank(c.notScorableReason) ? REQUIRED_BY_TYPE : REQUIRED_WHEN_NOT_SCORABLE;
+  const missing = required[type].filter((k) => isBlank(c[k]));
   if (missing.length > 0) throw new CallValidationError(`A ${type} call needs ${missing.join(', ')}`);
 }
 

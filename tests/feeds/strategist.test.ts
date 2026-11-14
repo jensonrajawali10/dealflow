@@ -11,9 +11,8 @@ import { readAssetsConfig, syncAssetsConfig } from '../../src/prices/load';
 import { createTestDb } from '../helpers/db';
 import { pagesFetch } from '../helpers/agents';
 
-
 const page = (name: string) => readFileSync(`tests/fixtures/feeds/strategist/${name}`, 'utf8');
-const URL = (n: string) => `https://wire.example.test/${n}`;
+const pageUrl = (n: string) => `https://wire.example.com/${n}`;
 
 const JANE: PersonConfig = {
   slug: 'jane-doe',
@@ -26,7 +25,7 @@ const JANE: PersonConfig = {
 };
 
 const PAGES = Object.fromEntries(
-  ['outlook', 'conditional', 'range', 'outside', 'revision'].map((n) => [URL(n), { body: page(`${n}.html`) }]),
+  ['outlook', 'conditional', 'range', 'outside', 'revision'].map((n) => [pageUrl(n), { body: page(`${n}.html`) }]),
 );
 
 const call = (over: Record<string, unknown> = {}) => ({
@@ -59,7 +58,7 @@ async function run(pageName: string, calls: unknown[]) {
       person: JANE,
       period: strategistPeriods(2025)[0],
       jobId,
-      pages: [{ url: URL(pageName) }],
+      pages: [{ url: pageUrl(pageName) }],
       model,
       budget: new RequestBudget(10, 0),
       deps: { fetchImpl: web.fetchImpl, archive: async (u) => `https://web.archive.org/web/2025/${u}`, sleep: async () => {} },
@@ -126,7 +125,7 @@ it('a range target is stored at its midpoint, with confidence medium', async () 
   expect(rows[0].d).toMatchObject({ targetValue: 5900, confidence: 'medium', status: 'pending' });
 });
 
-it('a target for an asset outside config/assets.yaml gives no draft', async () => {
+it('a target for an asset outside config/assets.yaml is counted invalid when a provider ignores the slug enum', async () => {
   const { summary, rows } = await run('outside', [
     call({
       made_at: '2025-06-03',
@@ -156,6 +155,31 @@ it('the model is asked with the prompt, and a schema whose asset slugs are the c
   expect(requests[0].system).toContain('December 31 of the next year');
   const slugs = (requests[0].schema as { properties: { calls: { items: { properties: { asset_slug: { enum: string[] } } } } } }).properties.calls.items.properties.asset_slug.enum;
   expect(slugs).toEqual(readAssetsConfig().map((a) => a.slug));
+});
+
+it('the system text lists every config asset, one line each as "slug: name (type)"', () => {
+  const assets = readAssetsConfig();
+  expect(assets.length).toBeGreaterThan(0);
+  const lines = strategistSpec.system.split('\n');
+  for (const a of assets) expect(lines).toContain(`${a.slug}: ${a.name} (${a.type})`);
+  expect(strategistSpec.system).not.toContain('the list below'); // the prompt points at the list that is really there
+});
+
+it('toDraft calls a target with no number vague and one with no deadline untestable, unless the model gave a reason', () => {
+  const reasonOf = (over: Record<string, unknown>) => strategistSpec.toDraft(call(over), JANE).notScorableReason;
+  expect(reasonOf({})).toBeUndefined();
+  expect(reasonOf({ target_value: undefined })).toBe('vague');
+  expect(reasonOf({ target_value: undefined, deadline: undefined })).toBe('vague');
+  expect(reasonOf({ deadline: undefined })).toBe('untestable');
+  expect(reasonOf({ target_value: undefined, not_scorable_reason: 'conditional' })).toBe('conditional');
+  expect(reasonOf({ deadline: undefined, not_scorable_reason: 'conditional' })).toBe('conditional');
+});
+
+it('a target the model gave no number for is stored as a vague draft', async () => {
+  const { rows } = await run('outlook', [call({ target_value: undefined })]);
+  expect(rows).toHaveLength(1);
+  expect(rows[0].d).toMatchObject({ type: 'target', targetValue: null, deadline: '2025-12-31', notScorableReason: 'vague', status: 'pending' });
+  expect(rows[0].assetName).toBe('S&P 500');
 });
 
 it('toDraft maps an outlet and leaves the asset name empty for an unknown slug', () => {

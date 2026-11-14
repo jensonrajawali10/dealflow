@@ -272,6 +272,35 @@ it('targets need a value and a deadline; claims need a claim, a resolution test 
   expect(await db.select().from(call)).toHaveLength(2);
 });
 
+it('a not-scorable call may lack what its type needs, except a claim its text (ruling R3-31)', async () => {
+  const { db, p, sp500 } = await setup();
+  const base = { personId: p.id, assetId: sp500.id, madeAt: new Date('2025-01-06T17:00:00Z'), source: src() };
+  const vague = await insertCall(db, { ...base, type: 'target', notScorableReason: 'vague' });
+  const untestable = await insertCall(db, { ...base, type: 'claim', claimText: 'The sedan gets cheaper.', notScorableReason: 'untestable' });
+  await expect(insertCall(db, { ...base, type: 'claim', notScorableReason: 'vague' })).rejects.toThrow('A claim call needs claimText');
+  await expect(insertCall(db, { ...base, type: 'claim', claimText: ' ', notScorableReason: 'vague' })).rejects.toThrow(
+    'A claim call needs claimText',
+  );
+  const saved = await db.select().from(call).orderBy(asc(call.id));
+  expect(saved.map((c) => [c.id, c.type, c.targetValue, c.deadline, c.resolutionTest, c.notScorableReason])).toEqual([
+    [vague, 'target', null, null, null, 'vague'],
+    [untestable, 'claim', null, null, null, 'untestable'],
+  ]);
+
+  // updateCall follows the same rule: the reason can't be taken off a call that lacks its fields, and a call given one may lose them.
+  await expect(updateCall(db, vague, { notScorableReason: null }, 'Scorable after all')).rejects.toThrow(
+    'A target call needs targetValue, deadline',
+  );
+  await expect(updateCall(db, untestable, { notScorableReason: null }, 'Scorable after all')).rejects.toThrow(
+    'A claim call needs resolutionTest, deadline',
+  );
+  await expect(updateCall(db, untestable, { claimText: null }, 'No text')).rejects.toThrow('A claim call needs claimText');
+  const full = await insertCall(db, { ...base, type: 'target', targetValue: 6500, deadline: '2025-12-31' });
+  await updateCall(db, full, { notScorableReason: 'conditional', targetValue: null }, 'Tied to a rate cut');
+  const [row] = await db.select().from(call).where(eq(call.id, full));
+  expect(row).toMatchObject({ targetValue: null, deadline: '2025-12-31', notScorableReason: 'conditional' });
+});
+
 it('insertCall needs a person, a type and a time, missing or null, in the words updateCall uses', async () => {
   const { db, p, aapl } = await setup();
   await expect(insertCall(db, stance(p.id, aapl.id, '2025-01-10', { madeAt: undefined }))).rejects.toThrow('A call needs madeAt');

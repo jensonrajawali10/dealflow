@@ -324,6 +324,68 @@ describe('publishDraft', () => {
     expect((await db.select().from(call).where(eq(call.id, r.callId)))[0].notScorableReason).toBe('vague');
   });
 
+  it('a vague target with no number publishes; a target with no reason and no number is still refused (ruling R3-31)', async () => {
+    const { db, p, aapl } = await setup();
+    const target = (over: Partial<NewDraft> = {}) => stanceDraft(p.id, aapl.id, { type: 'target', direction: undefined, ...over });
+
+    const vague = await publishDraft(db, await insertDraft(db, target({ notScorableReason: 'vague' })), PEOPLE);
+    expect(vague.merged).toBe(false);
+    const [stored] = await callsOf(db);
+    expect(stored).toMatchObject({ id: vague.callId, type: 'target', targetValue: null, deadline: null, notScorableReason: 'vague' });
+
+    const bare = await insertDraft(db, target({ madeAt: at(24 * 30) }));
+    const err = await publishDraft(db, bare, PEOPLE).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(IncompleteDraftError);
+    expect((err as IncompleteDraftError).missing).toEqual(['targetValue', 'deadline']);
+    const noNumber = await insertDraft(db, target({ madeAt: at(24 * 30), deadline: '2025-12-31' }));
+    await expect(publishDraft(db, noNumber, PEOPLE)).rejects.toThrow(/missing: targetValue$/);
+    expect(await callsOf(db)).toHaveLength(1);
+
+    // The same vague target found again within 3 days is the same call; one with a number is not.
+    const again = await publishDraft(db, await insertDraft(db, target({ notScorableReason: 'vague', madeAt: at(24) })), PEOPLE);
+    expect(again).toEqual({ callId: vague.callId, merged: true });
+    const numbered = await publishDraft(
+      db,
+      await insertDraft(db, target({ notScorableReason: 'conditional', targetValue: 250, deadline: '2025-12-31', madeAt: at(24) })),
+      PEOPLE,
+    );
+    expect(numbered.merged).toBe(false);
+  });
+
+  it('an untestable claim with no deadline publishes; a claim with no text does not, whatever its reason (ruling R3-31)', async () => {
+    const { db, p } = await setup();
+    const claim = (over: Partial<NewDraft> = {}) =>
+      stanceDraft(p.id, undefined, {
+        type: 'claim',
+        direction: undefined,
+        claimText: 'The sedan gets cheaper',
+        claimTopic: 'sedan price cut',
+        notScorableReason: 'untestable',
+        ...over,
+      });
+
+    const first = await publishDraft(db, await insertDraft(db, claim()), PEOPLE);
+    const [stored] = await callsOf(db);
+    expect(stored).toMatchObject({
+      id: first.callId,
+      type: 'claim',
+      claimText: 'The sedan gets cheaper',
+      deadline: null,
+      resolutionTest: null,
+      notScorableReason: 'untestable',
+    });
+    expect(stored.threadId).not.toBeNull(); // it still joins its topic's thread
+
+    const again = await publishDraft(db, await insertDraft(db, claim({ madeAt: at(24) })), PEOPLE);
+    expect(again).toEqual({ callId: first.callId, merged: true }); // same topic, both without a deadline
+
+    const noText = await insertDraft(db, claim({ claimText: undefined, madeAt: at(24 * 30) }));
+    await expect(publishDraft(db, noText, PEOPLE)).rejects.toThrow(/missing: claimText$/);
+    const scorable = await insertDraft(db, claim({ notScorableReason: undefined, madeAt: at(24 * 30) }));
+    await expect(publishDraft(db, scorable, PEOPLE)).rejects.toThrow(/missing: resolutionTest, deadline$/);
+    expect(await callsOf(db)).toHaveLength(1);
+  });
+
   it('refuses unparsed_filing, rejected, discarded and already-published drafts, and incomplete drafts by naming the missing fields', async () => {
     const { db, p, aapl } = await setup();
     const scan = await insertDraft(db, { feed: 'congress', kind: 'unparsed_filing', sourceUrl: 'https://example.com/scan.pdf', confidence: 'low' });
