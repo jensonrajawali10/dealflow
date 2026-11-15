@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { parseArgs } from '../../src/jobs/import-congress';
+import type { ImportSummary } from '../../src/congress/import';
+import { githubAnnotation, parseArgs, report } from '../../src/jobs/import-congress';
 
 // 09:30 in New York on 10 Nov 2026
 const NOW = new Date('2026-11-10T14:30:00Z');
@@ -64,4 +65,53 @@ it('the workflow migrates, syncs the members and the securities, then imports, w
   for (const i of [migrate, members, securities, importing]) expect(steps[i].env).toEqual({ DATABASE_URL: '${{ secrets.DATABASE_URL }}' });
   const scripts = JSON.parse(readFileSync('package.json', 'utf8')).scripts as Record<string, string>;
   expect(scripts['job:import-congress']).toBe('tsx --env-file-if-exists=.env src/jobs/import-congress.ts');
+});
+
+const SUMMARY: ImportSummary = {
+  filings: 5,
+  alreadyImported: 2,
+  retried: 0,
+  archiveFailed: 0,
+  archiveFailedFilings: [],
+  calls: 3,
+  amended: 0,
+  withdrawn: 0,
+  skipped: {},
+  drafts: 0,
+  draftReasons: {},
+  draftsResolved: 0,
+  filingDateEstimated: 0,
+};
+const ARGS = { from: '2026-10-27', to: '2026-11-10', chambers: ['house' as const] };
+const FAILED = [
+  { docId: '20030024', url: 'https://disclosures-clerk.house.gov/public_disc/ptr-pdfs/2026/20030024.pdf' },
+  { docId: '20030031', url: 'https://disclosures-clerk.house.gov/public_disc/ptr-pdfs/2026/20030031.pdf' },
+];
+const WITH_FAILED: ImportSummary = { ...SUMMARY, archiveFailed: 2, archiveFailedFilings: FAILED };
+
+it('the report names each filing it could not archive, one per line, and ends with a warning', () => {
+  const lines = report(ARGS, WITH_FAILED).split('\n');
+  const heading = lines.findIndex((l) => l === 'Filings NOT imported because Save Page Now failed (2):');
+  expect(heading).toBeGreaterThan(-1);
+  expect(lines.slice(heading + 1, heading + 3)).toEqual([`  20030024  ${FAILED[0].url}`, `  20030031  ${FAILED[1].url}`]);
+  expect(lines.at(-1)).toBe(
+    'Warning: these filings will be retried on the next run and will fall out of the 14-day window if they keep failing.',
+  );
+});
+
+it('the report has no heading and no warning when every filing was archived', () => {
+  const text = report(ARGS, SUMMARY);
+  expect(text).not.toContain('NOT imported');
+  expect(text).not.toContain('Warning');
+  expect(text.split('\n').at(-1)).toMatch(/^Filings stored with an estimated filing date/);
+});
+
+it('a GitHub Actions annotation is printed only when filings are unarchived and the job runs in Actions', () => {
+  const annotation = githubAnnotation(WITH_FAILED, { GITHUB_ACTIONS: 'true' });
+  expect(annotation).toMatch(/^::warning::/);
+  expect(annotation).toContain('20030024');
+  expect(annotation).toContain('20030031');
+  expect(annotation).not.toContain('\n');
+  expect(githubAnnotation(WITH_FAILED, {})).toBeNull();
+  expect(githubAnnotation(SUMMARY, { GITHUB_ACTIONS: 'true' })).toBeNull();
 });

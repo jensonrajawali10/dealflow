@@ -43,6 +43,8 @@ export type ImportSummary = {
   retried: number;
   /** New filings left for a later run because Save Page Now failed; nothing of them is stored or counted. */
   archiveFailed: number;
+  /** The same filings by DocID and URL, so a person can tell which ones were never imported. */
+  archiveFailedFilings: { docId: string; url: string }[];
   /** New calls stored. */
   calls: number;
   /** Stored calls corrected by an amended row, and withdrawn by a deleted row. */
@@ -122,6 +124,7 @@ export async function importCongress(
     alreadyImported: 0,
     retried: 0,
     archiveFailed: 0,
+    archiveFailedFilings: [],
     calls: 0,
     amended: 0,
     withdrawn: 0,
@@ -194,10 +197,12 @@ export async function importCongress(
       } catch (err) {
         if (!(err instanceof ArchiveFailed)) throw err;
         summary.archiveFailed++;
+        summary.archiveFailedFilings.push({ docId: ref.docId, url: ref.url });
         if (failedInARow >= ARCHIVE_FAILURES_TO_STOP) {
           throw new Error(
             `Save Page Now failed for ${failedInARow} filings in a row (last: ${err.message}). ` +
-              'Nothing of them was stored; run the import again later.',
+              'Nothing of them was stored; run the import again later. ' +
+              `Filings left unstored so far: ${summary.archiveFailedFilings.map((f) => f.docId).join(', ')}.`,
             { cause: err },
           );
         }

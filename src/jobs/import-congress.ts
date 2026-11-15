@@ -48,8 +48,26 @@ const byReason = (tally: Record<string, number>) =>
     .map(([reason, n]) => `${reason} ${n}`)
     .join(', ') || 'none';
 
-function report(args: ImportArgs, s: ImportSummary): string {
+const RETRY_WARNING =
+  'these filings will be retried on the next run and will fall out of the 14-day window if they keep failing.';
+
+/** The line GitHub Actions turns into a workflow annotation; null outside Actions or when every filing was archived. */
+export function githubAnnotation(s: ImportSummary, env: Record<string, string | undefined>): string | null {
+  if (!env.GITHUB_ACTIONS || s.archiveFailedFilings.length === 0) return null;
+  const docIds = s.archiveFailedFilings.map((f) => f.docId).join(', ');
+  return `::warning::Congress import: ${s.archiveFailedFilings.length} filings could not be archived and were not imported (${docIds}); ${RETRY_WARNING}`;
+}
+
+export function report(args: ImportArgs, s: ImportSummary): string {
   const skipped = Object.values(s.skipped).reduce((sum, n) => sum + n, 0);
+  const unarchived =
+    s.archiveFailedFilings.length === 0
+      ? []
+      : [
+          `Filings NOT imported because Save Page Now failed (${s.archiveFailedFilings.length}):`,
+          ...s.archiveFailedFilings.map((f) => `  ${f.docId}  ${f.url}`),
+          `Warning: ${RETRY_WARNING}`,
+        ];
   return [
     `Congress import, ${args.chambers.join(' and ')} filings from ${args.from} to ${args.to}`,
     `Filings: ${s.filings} in the window, ${s.alreadyImported} already imported, ${s.retried} read again for their retryable drafts`,
@@ -59,6 +77,7 @@ function report(args: ImportArgs, s: ImportSummary): string {
     `Drafts for review: ${s.drafts} (${byReason(s.draftReasons)})`,
     `Drafts of earlier runs settled on this one: ${s.draftsResolved}`,
     `Filings stored with an estimated filing date: ${s.filingDateEstimated}`,
+    ...unarchived,
   ].join('\n');
 }
 
@@ -66,6 +85,9 @@ async function main() {
   const args = parseArgs(process.argv.slice(2), new Date());
   const summary = await importCongress(getDb(), args);
   console.log(report(args, summary));
+  // Exit code stays 0: a transient archive failure should not fail the workflow, but it must be visible there.
+  const annotation = githubAnnotation(summary, process.env);
+  if (annotation) console.log(annotation);
 }
 
 /**

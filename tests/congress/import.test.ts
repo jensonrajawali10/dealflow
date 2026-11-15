@@ -133,6 +133,7 @@ const summary = (over: Partial<ImportSummary>): ImportSummary => ({
   alreadyImported: 0,
   retried: 0,
   archiveFailed: 0,
+  archiveFailedFilings: [],
   calls: 0,
   amended: 0,
   withdrawn: 0,
@@ -849,7 +850,15 @@ it('a filing that cannot be archived is not stored and is counted; the import go
   };
   site.archive.mockImplementation(down('20030024'));
   expect(await importCongress(db, Y2024, site.deps)).toEqual(
-    summary({ filings: 4, archiveFailed: 1, calls: 2, drafts: 1, draftReasons: { scanned: 1 } }), // its bond row is not counted either
+    summary({
+      filings: 4,
+      archiveFailed: 1,
+      // named, not only counted: after 14 days nobody could tell which filing was never imported
+      archiveFailedFilings: [{ docId: '20030024', url: 'https://disclosures-clerk.house.gov/public_disc/ptr-pdfs/2024/20030024.pdf' }],
+      calls: 2,
+      drafts: 1,
+      draftReasons: { scanned: 1 },
+    }), // its bond row is not counted either
   );
   expect((await db.select().from(call).orderBy(asc(call.id))).map((c) => c.externalId)).toEqual(['house:20030001:0', 'house:20030025:0']);
 
@@ -887,7 +896,7 @@ it('three filings in a row that cannot be archived stop the run: Save Page Now i
     return snapshot(url);
   });
   await expect(importCongress(db, Y2024, site.deps)).rejects.toThrow(
-    'Save Page Now failed for 3 filings in a row (last: Save Page Now failed for https://disclosures-clerk.house.gov/public_disc/ptr-pdfs/2024/8216060.pdf: HTTP 503). Nothing of them was stored; run the import again later.',
+    'Save Page Now failed for 3 filings in a row (last: Save Page Now failed for https://disclosures-clerk.house.gov/public_disc/ptr-pdfs/2024/8216060.pdf: HTTP 503). Nothing of them was stored; run the import again later. Filings left unstored so far: 20030001, 20030027, 20030028, 8216060.',
   );
   expect(site.archive).toHaveBeenCalledTimes(5); // the filings after the third failure are not tried
   expect((await db.select().from(call)).map((c) => c.externalId)).toEqual(['house:20030026:0']);
