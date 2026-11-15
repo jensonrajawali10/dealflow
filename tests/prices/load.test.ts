@@ -1,8 +1,9 @@
 import { eq } from 'drizzle-orm';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { resolveAsset } from '../../src/core/assets';
 import { asset, assetTicker, call, person, prices } from '../../src/db/schema';
-import { assetIdsInUse, loadPrices, syncAssetsConfig } from '../../src/prices/load';
+import { assetIdsInUse, loadPrices, summarizePriceLoad, syncAssetsConfig } from '../../src/prices/load';
+import { HttpError } from '../../src/prices/providers/http';
 import type { PriceBar, PriceProvider } from '../../src/prices/providers/types';
 import { createTestDb } from '../helpers/db';
 
@@ -171,4 +172,75 @@ test('the price job asks for prices only for config assets and assets with a cal
   expect(after).not.toContain('IDLE.US');
   expect(new Set(await assetIdsInUse(db))).toEqual(new Set([...config, traded.id]));
   expect(idle.id).not.toBe(traded.id);
+});
+
+async function threeStocks(db: Awaited<ReturnType<typeof createTestDb>>) {
+  const ids: Record<string, number> = {};
+  for (const t of ['AAA', 'BAD', 'CCC']) {
+    const [a] = await db.insert(asset).values({ ticker: t, name: `${t} Inc.`, type: 'stock' }).returning();
+    await db.insert(assetTicker).values({ assetId: a.id, ticker: t, validFrom: null, validTo: null });
+    ids[t] = a.id;
+  }
+  return ids;
+}
+const throwing = (failing: Record<string, Error>, bars: Record<string, PriceBar[]> = {}): PriceProvider => ({
+  async daily(symbol, from, to) {
+    if (failing[symbol]) throw failing[symbol];
+    return (bars[symbol] ?? []).filter((b) => b.date >= from && b.date <= to);
+  },
+});
+
+test('one failing symbol is reported and the other assets are still stored', async () => {
+  const db = await createTestDb();
+  const ids = await threeStocks(db);
+  const provider = throwing(
+    { 'BAD.US': new HttpError('EODHD request for BAD.US failed: HTTP 404 Not Found', 404) },
+    { 'AAA.US': [bar('2024-01-02', 10)], 'CCC.US': [bar('2024-01-02', 30)] },
+  );
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const r = await loadPrices(db, { provider, fred: fake({}).provider }, { until: '2024-01-10', assetIds: Object.values(ids) });
+  expect(r.inserted).toBe(2);
+  expect(r.failed).toEqual([{ symbol: 'BAD.US', message: 'EODHD request for BAD.US failed: HTTP 404 Not Found' }]);
+  expect(r.attempted).toBe(3);
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining('BAD.US'));
+  warn.mockRestore();
+  expect(await db.select().from(prices).where(eq(prices.assetId, ids.AAA))).toHaveLength(1);
+  expect(await db.select().from(prices).where(eq(prices.assetId, ids.CCC))).toHaveLength(1);
+});
+
+test('when every symbol fails the summary says so', async () => {
+  const db = await createTestDb();
+  const ids = await threeStocks(db);
+  const provider = throwing({
+    'AAA.US': new HttpError('timed out', undefined),
+    'BAD.US': new HttpError('HTTP 404', 404),
+    'CCC.US': new HttpError('HTTP 500', 500),
+  });
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const r = await loadPrices(db, { provider, fred: throwing({ 'FRED:DGS10': new Error('x') }) }, { until: '2024-01-10', assetIds: Object.values(ids) });
+  vi.restoreAllMocks();
+  // SPY (added by the config sync) is not part of this database, so only the three stocks are tried
+  expect(r.attempted).toBe(3);
+  expect(r.failed.map((f) => f.symbol)).toEqual(['AAA.US', 'BAD.US', 'CCC.US']);
+  const s = summarizePriceLoad(r);
+  expect(s.allFailed).toBe(true);
+  expect(s.lines.join('\n')).toContain('Failed symbols (3 of 3)');
+  expect(s.lines.join('\n')).toContain('BAD.US: HTTP 404');
+});
+
+test('a partial failure is a summary but not an all-failed outcome', () => {
+  const s = summarizePriceLoad({ inserted: 5, attempted: 3, failed: [{ symbol: 'BAD.US', message: 'HTTP 404' }] });
+  expect(s.allFailed).toBe(false);
+  expect(s.lines[0]).toBe('Inserted 5 price rows');
+  expect(summarizePriceLoad({ inserted: 5, attempted: 3, failed: [] }).lines).toEqual(['Inserted 5 price rows']);
+  expect(summarizePriceLoad({ inserted: 0, attempted: 0, failed: [] }).allFailed).toBe(false);
+});
+
+test.each([401, 402, 403])('an HTTP %i from the provider (a bad key or plan) aborts the whole load', async (status) => {
+  const db = await createTestDb();
+  const ids = await threeStocks(db);
+  const provider = throwing({ 'AAA.US': new HttpError(`HTTP ${status}`, status) });
+  await expect(
+    loadPrices(db, { provider, fred: fake({}).provider }, { until: '2024-01-10', assetIds: Object.values(ids) }),
+  ).rejects.toThrow(`HTTP ${status}`);
 });
