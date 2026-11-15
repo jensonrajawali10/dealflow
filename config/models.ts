@@ -14,6 +14,7 @@ export const MODELS = {
   dailyReservedForUpdates: 100, // the part of dailyRequests kept back for the daily collectors; the backfill may use the rest
   requestsPerJobRun: 150, // the most one backfill job may use in one run, so several jobs make progress each day
   backfillMaxMinutes: 300, // a backfill run stops starting new units after this long
+  dailyMaxMinutes: 60, // PROVISIONAL: the daily collectors stop starting new units after this long
   maxPageChars: 40_000, // text sent to the model per page
   scannedPagesPerRequest: 4, // page images of a scanned filing sent in one model request
   scannedMaxPages: 20, // a scanned filing with more pages than this is left for a person to read; it costs too many requests

@@ -1,7 +1,7 @@
-import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
 import type { Conn } from '@/core/calls';
 import type { Db } from '../db/client';
-import { asset, draft, job, person, source } from '../db/schema';
+import { asset, call, draft, flag, job, person, source } from '../db/schema';
 
 /** Drafts the review queue can decide: call drafts that are pending or sampled. */
 const waiting = and(eq(draft.kind, 'call'), inArray(draft.status, ['pending', 'sampled']));
@@ -11,6 +11,8 @@ export type QueueRow = {
   jobId: number | null;
   feed: string;
   year: number | null;
+  /** A daily job's New York day (a backfill job has a year instead). */
+  day: string | null;
   status: string | null;
   /** How many mistakes a sent-back job kept; 0 for any other. */
   mistakes: number;
@@ -35,15 +37,15 @@ const count = (filter: ReturnType<typeof sql>) => sql<number>`count(*) filter (w
 
 /** One row per job and one for importer drafts, with the sampled-review progress and the counts the error rate comes from. */
 export async function getOverview(db: Db): Promise<Overview> {
-  const call = eq(draft.kind, 'call');
+  const isCall = eq(draft.kind, 'call');
   const sums = await db
     .select({
       jobId: draft.jobId,
-      total: count(sql`${call}`),
+      total: count(sql`${isCall}`),
       waiting: count(sql`${waiting}`),
-      sampledTotal: count(sql`${call} and ${draft.sampled}`),
-      sampledReviewed: count(sql`${call} and ${draft.sampled} and ${draft.wrong} is not null`),
-      sampledWrong: count(sql`${call} and ${draft.sampled} and ${draft.wrong}`),
+      sampledTotal: count(sql`${isCall} and ${draft.sampled}`),
+      sampledReviewed: count(sql`${isCall} and ${draft.sampled} and ${draft.wrong} is not null`),
+      sampledWrong: count(sql`${isCall} and ${draft.sampled} and ${draft.wrong}`),
     })
     .from(draft)
     .groupBy(draft.jobId);
@@ -54,19 +56,20 @@ export async function getOverview(db: Db): Promise<Overview> {
 
   const empty = { total: 0, waiting: 0, sampledTotal: 0, sampledReviewed: 0, sampledWrong: 0 };
   const byJob = new Map(sums.map((s) => [s.jobId, s]));
-  const jobs = await db.select().from(job).orderBy(asc(job.feed), asc(job.year), asc(job.id));
+  const jobs = await db.select().from(job).orderBy(asc(job.feed), asc(job.year), asc(job.day), asc(job.id));
   const importer = byJob.get(null);
   return {
     jobs: jobs.map((j) => ({
       jobId: j.id,
       feed: j.feed,
       year: j.year,
+      day: j.day,
       status: j.status,
       mistakes: j.mistakes?.length ?? 0,
       note: pauseNote(j.cursor),
       ...(byJob.get(j.id) ?? empty),
     })),
-    importer: importer && importer.total > 0 ? { ...importer, jobId: null, feed: 'Importer drafts', year: null, status: null, mistakes: 0, note: null } : null,
+    importer: importer && importer.total > 0 ? { ...importer, jobId: null, feed: 'Importer drafts', year: null, day: null, status: null, mistakes: 0, note: null } : null,
     unparsedFilings: filings.n,
   };
 }
@@ -152,4 +155,102 @@ export async function getDraftDetail(db: Db, id: number): Promise<DraftDetail | 
     assetName: what?.name ?? null,
     waiting: row.kind === 'call' && (row.status === 'pending' || row.status === 'sampled'),
   };
+}
+
+export type OpenClaim = {
+  callId: number;
+  personName: string;
+  claimText: string | null;
+  deadline: string | null;
+  resolutionTest: string | null;
+  sourceUrl: string | null;
+};
+
+/**
+ * Claims whose deadline is before `today` (a New York day, YYYY-MM-DD) and that nobody has resolved, oldest deadline
+ * first. A claim with a resolution (a person's, or the deadline rule's own) or not scorable is not waiting for one.
+ */
+export function listOpenClaims(db: Db, today: string): Promise<OpenClaim[]> {
+  return db
+    .select({
+      callId: call.id,
+      personName: person.name,
+      claimText: call.claimText,
+      deadline: call.deadline,
+      resolutionTest: call.resolutionTest,
+      sourceUrl: source.url,
+    })
+    .from(call)
+    .innerJoin(person, eq(person.id, call.personId))
+    .leftJoin(source, eq(source.id, call.sourceId))
+    .where(and(eq(call.type, 'claim'), isNull(call.resolution), isNull(call.notScorableReason), lt(call.deadline, today)))
+    .orderBy(asc(call.deadline), asc(call.id));
+}
+
+/** What a call says in one line: its claim, or its direction, asset, target and deadline. */
+export function describeCall(c: {
+  claimText: string | null;
+  direction: string | null;
+  assetName: string | null;
+  targetValue: number | null;
+  deadline: string | null;
+}): string {
+  if (c.claimText) return c.claimText;
+  const parts = [c.direction, c.assetName && `on ${c.assetName}`, c.targetValue !== null && `target ${c.targetValue}`, c.deadline && `by ${c.deadline}`];
+  return parts.filter((p): p is string => typeof p === 'string' && p !== '').join(' ') || 'No details';
+}
+
+export type OpenFlag = {
+  flagId: number;
+  callId: number;
+  /** The reporter's email: for admin pages only. */
+  email: string | null;
+  reason: string;
+  personName: string;
+  type: string;
+  summary: string;
+};
+
+/** Open flags, oldest first, each with the call it is about. */
+export async function listOpenFlags(db: Db): Promise<OpenFlag[]> {
+  const rows = await db
+    .select({ flag, call, personName: person.name, assetName: asset.name })
+    .from(flag)
+    .innerJoin(call, eq(call.id, flag.callId))
+    .innerJoin(person, eq(person.id, call.personId))
+    .leftJoin(asset, eq(asset.id, call.assetId))
+    .where(eq(flag.status, 'open'))
+    .orderBy(asc(flag.id));
+  return rows.map((r) => ({
+    flagId: r.flag.id,
+    callId: r.call.id,
+    email: r.flag.email,
+    reason: r.flag.reason,
+    personName: r.personName,
+    type: r.call.type,
+    summary: describeCall({ ...r.call, assetName: r.assetName }),
+  }));
+}
+
+export type FlagDetail = {
+  flag: typeof flag.$inferSelect;
+  call: typeof call.$inferSelect;
+  source: typeof source.$inferSelect | null;
+  personName: string;
+  assetName: string | null;
+  summary: string;
+};
+
+/** A flag with its call, whatever its status; null when there is no such flag. */
+export async function getFlagDetail(db: Db, flagId: number): Promise<FlagDetail | null> {
+  const [row] = await db
+    .select({ flag, call, source, personName: person.name, assetName: asset.name })
+    .from(flag)
+    .innerJoin(call, eq(call.id, flag.callId))
+    .innerJoin(person, eq(person.id, call.personId))
+    .leftJoin(source, eq(source.id, call.sourceId))
+    .leftJoin(asset, eq(asset.id, call.assetId))
+    .where(eq(flag.id, flagId));
+  if (!row) return null;
+  return { ...row, summary: describeCall({ ...row.call, assetName: row.assetName }) };
 }

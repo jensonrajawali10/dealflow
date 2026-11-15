@@ -10,9 +10,10 @@ on:
 permissions:
   contents: read
 
-# One run at a time: a manual run waits for the daily one instead of spending the same allowance alongside it.
+# One run at a time, shared with the daily collectors: this waits for a daily run that is still going instead of
+# spending the same allowance alongside it.
 concurrency:
-  group: backfill
+  group: model-collect
   cancel-in-progress: false
 
 jobs:

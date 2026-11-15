@@ -2,9 +2,10 @@ import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { MODELS } from '../../config/models';
 import { openAiCompatibleModel } from '../agents/model';
-import { createJobs, FEEDS, runBackfill, type BackfillSummary, type Feed } from '../agents/runner';
+import { createJobs, FEEDS, runBackfill, type Feed } from '../agents/runner';
 import { getDb } from '../db/client';
 import { nyDate } from '../prices/calendar';
+import { count, describeRun } from './describe-run';
 
 const FIRST_YEAR = 2012; // the scorecard starts here
 
@@ -50,34 +51,6 @@ function parseYears(text: string, thisYear: number): number[] {
   return years;
 }
 
-const ENDED: Record<Extract<BackfillSummary, { status: 'ran' }>['stoppedBy'], string> = {
-  no_jobs_left: 'no job is left to work on',
-  allowance: "today's request allowance is spent",
-  time: 'the time limit was reached',
-  rate_limited: 'the model provider says its limit is reached',
-  model_error: 'the model failed',
-  archive_down: 'Save Page Now failed',
-};
-const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
-
-/** The summary of a run as the lines the job prints. */
-export function describeRun(summary: BackfillSummary, today: string): string {
-  if (summary.status !== 'ran') {
-    return summary.status === 'blocked_total_cap'
-      ? `Backfill not started: today's request allowance (${today}, New York) is spent.`
-      : 'Backfill not started: another backfill run holds the lock.';
-  }
-  const head =
-    `Backfill for ${today} (New York): ${count(summary.jobs.length, 'job')}, ${count(summary.requests, 'model request')}, ` +
-    `${count(summary.drafts, 'draft')} stored. Ended because ${ENDED[summary.stoppedBy]}.`;
-  const lines = summary.jobs.map(
-    (j) =>
-      `- job ${j.id} (${j.feed} ${j.year}): ${j.status}, ${count(j.requests, 'request')}, ${count(j.drafts, 'draft')}` +
-      (j.stopped ? `, paused by ${j.stopped}` : ''),
-  );
-  return [head, ...lines].join('\n');
-}
-
 async function main() {
   const args = parseArgs(process.argv.slice(2), new Date());
   const db = getDb();
@@ -88,7 +61,7 @@ async function main() {
   }
   const today = nyDate(new Date());
   const summary = await runBackfill(db, today, { model: openAiCompatibleModel(MODELS.default), log: (message) => console.log(message) });
-  console.log(describeRun(summary, today));
+  console.log(describeRun(summary, today, 'Backfill'));
 }
 
 /**

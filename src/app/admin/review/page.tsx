@@ -1,11 +1,11 @@
 import Link from 'next/link';
 import { connection } from 'next/server';
 import admin from '@/admin/admin.module.css';
+import { AdminHeader } from '@/admin/AdminHeader';
 import { getOverview, listWaiting, type QueueRow } from '@/admin/queries';
 import { requireAdmin } from '@/admin/session';
 import { siteDb } from '@/site/db';
 import styles from '@/site/site.module.css';
-import { logout } from './actions';
 
 /** `?job=12` for a job, `?job=none` for the importer drafts; anything else shows no list. */
 function jobParam(raw: string | string[] | undefined): number | null | undefined {
@@ -25,14 +25,7 @@ export default async function ReviewQueue({ searchParams }: PageProps<'/admin/re
 
   return (
     <main className={`${styles.page} ${admin.wide}`}>
-      <div className={admin.topbar}>
-        <h1 className={styles.title}>Review queue</h1>
-        <form action={logout}>
-          <button type="submit" className={`${styles.button} ${admin.secondary}`}>
-            Log out
-          </button>
-        </form>
-      </div>
+      <AdminHeader title="Review queue" current="review" />
 
       <div className={admin.tableWrap}>
         <table className={admin.table}>
@@ -109,7 +102,7 @@ export default async function ReviewQueue({ searchParams }: PageProps<'/admin/re
 }
 
 function rowName(row: QueueRow): string {
-  return row.jobId === null ? row.feed : `${row.feed}${row.year === null ? '' : ` ${row.year}`} (job ${row.jobId})`;
+  return row.jobId === null ? row.feed : `${row.feed}${row.year ?? row.day ? ` ${row.year ?? row.day}` : ''} (job ${row.jobId})`;
 }
 
 /** Wrong sampled drafts out of reviewed sampled drafts; "n/a" before the first review. */

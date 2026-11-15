@@ -1,7 +1,9 @@
-// The backfill job runner: one job per feed and year, read a unit at a time on a free model tier with a daily
-// allowance. A job pauses when its share of the day is spent and resumes the next day where it stopped. This file
-// orchestrates; pages come from discovery, extractCalls and extractScannedFiling read them, src/review closes a job.
-import { and, asc, eq, inArray, isNotNull, isNull, like, sql } from 'drizzle-orm';
+// The job runner: one backfill job per feed and year, and one daily job per person feed and day (src/agents/daily.ts),
+// read a unit at a time on a free model tier with a daily allowance. A job pauses when its share of the day is spent
+// and resumes the next day where it stopped. This file orchestrates; pages come from discovery, extractCalls and
+// extractScannedFiling read them, src/review closes a job.
+import { and, asc, eq, exists, inArray, isNotNull, isNull, like, ne, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { MODELS } from '../../config/models';
 import { archiveUrl } from '../core/archive';
 import type { Conn } from '../core/calls';
@@ -22,7 +24,8 @@ import type { ExtractionModel } from './model';
 /** The feeds a backfill job can have, in the order they run within a year. */
 export const FEEDS = ['tv', 'strategist', 'ceo', 'congress_scanned'] as const;
 export type Feed = (typeof FEEDS)[number];
-type PersonFeed = Exclude<Feed, 'congress_scanned'>;
+/** The feeds read page by page for one person at a time; the daily collectors run these three. */
+export type PersonFeed = Exclude<Feed, 'congress_scanned'>;
 type Period = { from: string; to: string };
 
 const PERSON_FEEDS: Record<PersonFeed, { spec: FeedSpec; periods: (year: number) => Period[] }> = {
@@ -35,8 +38,8 @@ const PERSON_FEEDS: Record<PersonFeed, { spec: FeedSpec; periods: (year: number)
 export const PAGES_PER_BATCH = 20;
 const INSERT_CHUNK = 500;
 const ARCHIVE_GAP_MS = 5000;
-/** Session advisory lock held for a whole backfill run (the call-write lock in src/core/calls.ts is 7301001). */
-const BACKFILL_LOCK = 7_301_002;
+/** Session advisory lock held for a whole backfill or daily run, so the two never overlap (the call-write lock in src/core/calls.ts is 7301001). */
+export const COLLECT_LOCK = 7_301_002;
 
 /** Why a job's run ended before its last unit. */
 export type Stop = 'budget' | 'rate_limited' | 'model_error' | 'archive_down' | 'discovery' | 'time';
@@ -91,16 +94,21 @@ export async function createJobs(db: Db, feeds: Feed[], years: number[]): Promis
 const newestFirst = (a: { feed: string; year: number | null }, b: { feed: string; year: number | null }) =>
   (b.year ?? 0) - (a.year ?? 0) || FEEDS.indexOf(a.feed as Feed) - FEEDS.indexOf(b.feed as Feed);
 
+const previousDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+
 /**
- * The units of a person feed's job, in the order they run: the feed's people by slug, each with the feed's periods
- * of the year (oldest first) cut to the person's active window. A unit's key is `<slug>|<from>|<to>`.
+ * The units of a person feed's job, in the order they run: the feed's people by slug, each with the periods of the
+ * job cut to the person's active window. A backfill job (`when` is its year) has the feed's periods of that year,
+ * oldest first; a daily job (`when` is its day) has one period, the day before to the day itself. A unit's key is
+ * `<slug>|<from>|<to>`.
  */
-export function personUnits(feed: PersonFeed, year: number, people: PersonConfig[]): { key: string; person: PersonConfig; period: Period }[] {
+export function personUnits(feed: PersonFeed, when: number | string, people: PersonConfig[]): { key: string; person: PersonConfig; period: Period }[] {
+  const periods = typeof when === 'number' ? PERSON_FEEDS[feed].periods(when) : [{ from: previousDay(when), to: when }];
   return people
     .filter((p) => p.group === feed)
     .sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0))
     .flatMap((person) =>
-      PERSON_FEEDS[feed].periods(year).flatMap((p) => {
+      periods.flatMap((p) => {
         const from = p.from > person.active_from ? p.from : person.active_from;
         const to = person.active_to !== undefined && person.active_to < p.to ? person.active_to : p.to;
         return from <= to ? [{ key: `${person.slug}|${from}|${to}`, person, period: { from, to } }] : [];
@@ -140,8 +148,9 @@ async function collect(db: Db, jobId: number, given: RunDeps): Promise<JobRun> {
   if (!row) throw new Error(`Job ${jobId} not found`);
   if (row.status === 'published' || row.status === 'awaiting_review') return { status: row.status, drafts: 0, stopped: null };
   const feed = FEEDS.find((f) => f === row.feed);
-  const year = row.year;
-  if (!feed || year === null) throw new Error(`Job ${jobId} (${row.feed}) is not a backfill job`);
+  const when = row.year ?? row.day; // the year of a backfill job, the day of a daily one
+  // A scanned-filing job is a backfill job: only the three person feeds have daily jobs.
+  if (!feed || when === null || (feed === 'congress_scanned' && row.year === null)) throw new Error(`Job ${jobId} (${row.feed}) is not a backfill or daily job`);
 
   const returned = row.status === 'returned';
   const saved: Cursor = returned ? { unit: 0 } : ((row.cursor as Cursor | null) ?? { unit: 0 });
@@ -183,6 +192,7 @@ async function collect(db: Db, jobId: number, given: RunDeps): Promise<JobRun> {
       if (note) log(note);
       if (found.truncated) log(`Discovery for ${unit.key} hit a source's record cap: some pages may be missing`);
       const lost = pages.filter(lostText).map((p) => p.id);
+      let skipped = 0;
       await db.transaction(async (tx) => {
         for (let i = 0; i < found.pages.length; i += INSERT_CHUNK) {
           await tx
@@ -196,8 +206,10 @@ async function collect(db: Db, jobId: number, given: RunDeps): Promise<JobRun> {
         }
         // A clip the search no longer returns has no text to read.
         if (lost.length > 0) await tx.delete(jobPage).where(and(inArray(jobPage.id, lost), isNull(jobPage.text)));
+        skipped = await skipReadElsewhere(tx, jobId, unit.key);
         await setJob(tx, 0, { ...cursorAt(index), ...(failed ? { retry: true, note } : {}) });
       });
+      if (skipped > 0) log(`${skipped} pages of ${unit.key} were already read under another job: not read again`);
       pages = await stored();
     }
 
@@ -234,8 +246,8 @@ async function collect(db: Db, jobId: number, given: RunDeps): Promise<JobRun> {
 
   const units: { key: string; read: (index: number, retry: boolean) => Promise<UnitEnd> }[] =
     feed === 'congress_scanned'
-      ? (await scannedFilings(db, year)).map((filing) => ({ key: `draft:${filing.id}`, read: (index: number) => readFiling(filing, index) }))
-      : personUnits(feed, year, people).map((unit) => ({ key: unit.key, read: (index: number, retry: boolean) => readPersonUnit(unit, index, retry) }));
+      ? (await scannedFilings(db, row.year as number)).map((filing) => ({ key: `draft:${filing.id}`, read: (index: number) => readFiling(filing, index) }))
+      : personUnits(feed, when, people).map((unit) => ({ key: unit.key, read: (index: number, retry: boolean) => readPersonUnit(unit, index, retry) }));
   cursorAt = (index) => ({ unit: index, ...(units[index] ? { key: units[index].key } : {}) });
 
   // Resume at the saved unit. If the list has changed so that the saved key is not at the saved index, follow the
@@ -254,7 +266,7 @@ async function collect(db: Db, jobId: number, given: RunDeps): Promise<JobRun> {
     if (!end.stopped) continue;
     const cursor: Cursor = { ...cursorAt(at), ...(end.retry ? { retry: true } : {}), ...(end.note ? { note: end.note } : {}) };
     await db.update(job).set({ status: 'capped', cursor }).where(eq(job.id, jobId));
-    log(`Job ${jobId} (${feed} ${year}) paused at unit ${at + 1} of ${units.length}: ${end.stopped}`);
+    log(`Job ${jobId} (${feed} ${when}) paused at unit ${at + 1} of ${units.length}: ${end.stopped}`);
     return { status: 'capped', drafts, stopped: end.stopped };
   }
 
@@ -265,15 +277,16 @@ async function collect(db: Db, jobId: number, given: RunDeps): Promise<JobRun> {
     const outcome = await finalizeJob(tx, jobId, people);
     return outcome === 'pending' ? 'awaiting_review' : outcome;
   });
-  log(`Job ${jobId} (${feed} ${year}) finished its ${units.length} units: ${status}`);
+  log(`Job ${jobId} (${feed} ${when}) finished its ${units.length} units: ${status}`);
   return { status, drafts, stopped: null };
 }
 
 /**
  * Prepares a returned job to be collected again from its first unit. What a person decided is not changed:
  * published and rejected drafts keep their content, status, external ids, `wrong` verdict, review log and calls.
- * - Its pages are marked not done. A caption clip whose text was given back is searched for again when its unit is
- *   visited.
+ * - Its pages are marked not done, except those another job already read for the same person (see
+ *   skipReadElsewhere): the model is never asked about a page twice. A caption clip whose text was given back is
+ *   searched for again when its unit is visited.
  * - Drafts that were never reviewed (`discarded` by finalizeJob, or `auto_rejected`) give up their external ids, so
  *   their pages are read again and can store fresh drafts. The rows stay as a record of the first attempt.
  * - For a congress_scanned job, a filing whose row drafts from this job were all given up goes back to `pending`
@@ -284,12 +297,41 @@ async function collect(db: Db, jobId: number, given: RunDeps): Promise<JobRun> {
  */
 async function startOver(tx: Conn, jobId: number, feed: Feed): Promise<void> {
   await tx.update(jobPage).set({ done: false }).where(eq(jobPage.jobId, jobId));
+  await skipReadElsewhere(tx, jobId);
   if (feed === 'congress_scanned') await reopenFilings(tx, jobId);
   await tx
     .update(draft)
     .set({ externalId: null })
     .where(and(eq(draft.jobId, jobId), inArray(draft.status, ['discarded', 'auto_rejected'])));
   await tx.update(draft).set({ sampled: false }).where(and(eq(draft.jobId, jobId), eq(draft.sampled, true)));
+}
+
+/**
+ * Marks as done (text given back) the job's pages that are not done but whose URL another job has already read for the
+ * same person (the slug is the first part of a unit's key). Two daily jobs overlap by a day and the year's backfill job
+ * covers the same days, so without this the model would be asked about the same page again. A job's own finished
+ * pages are not touched. Limited to one unit when `unit` is given. Returns how many pages it marked.
+ */
+async function skipReadElsewhere(tx: Conn, jobId: number, unit?: string): Promise<number> {
+  const other = alias(jobPage, 'read_elsewhere');
+  const rows = await tx
+    .update(jobPage)
+    .set({ done: true, text: null })
+    .where(
+      and(
+        eq(jobPage.jobId, jobId),
+        unit === undefined ? undefined : eq(jobPage.unit, unit),
+        eq(jobPage.done, false),
+        exists(
+          tx
+            .select({ one: sql`1` })
+            .from(other)
+            .where(and(ne(other.jobId, jobId), eq(other.done, true), eq(other.url, jobPage.url), sql`split_part(${other.unit}, '|', 1) = split_part(${jobPage.unit}, '|', 1)`)),
+        ),
+      ),
+    )
+    .returning({ id: jobPage.id });
+  return rows.length;
 }
 
 /** Sends the filings whose rows from this job are all unreviewed-and-given-up back to `pending`. Runs before their ids are cleared. */
@@ -351,7 +393,7 @@ function withSharedPacing<T extends ExtractDeps>(deps: T): T {
   return { ...deps, archive: deps.archive ?? archive, canRead: deps.canRead ?? createRobotsChecker({ fetchImpl }).canRead };
 }
 
-export type BackfillLimits = Pick<typeof MODELS, 'dailyRequests' | 'dailyReservedForUpdates' | 'requestsPerJobRun' | 'backfillMaxMinutes'>;
+export type BackfillLimits = Pick<typeof MODELS, 'dailyRequests' | 'dailyReservedForUpdates' | 'requestsPerJobRun' | 'backfillMaxMinutes' | 'dailyMaxMinutes'>;
 export type BackfillDeps = Omit<RunDeps, 'budget' | 'stopAt'> & {
   /** config/models.ts by default. */
   limits?: Partial<{ [K in keyof BackfillLimits]: number }>;
@@ -361,8 +403,8 @@ export type BackfillSummary =
   | { status: 'blocked_total_cap' | 'already_running' }
   | {
       status: 'ran';
-      /** The jobs this run worked on, in order, with what each used and where it stands. */
-      jobs: { id: number; feed: string; year: number | null; status: JobStatus; requests: number; drafts: number; stopped: Stop | null }[];
+      /** The jobs this run worked on, in order, with what each used and where it stands. A daily job has a day, a backfill job a year. */
+      jobs: { id: number; feed: string; year: number | null; day?: string | null; status: JobStatus; requests: number; drafts: number; stopped: Stop | null }[];
       requests: number;
       drafts: number;
       /** Why the run ended: nothing left to do, the day's allowance, the time limit, or a failure outside that would hit every job. */
@@ -373,37 +415,43 @@ export type BackfillSummary =
 const ENDS_THE_RUN = ['time', 'rate_limited', 'model_error', 'archive_down'] as const;
 
 /**
- * The daily backfill run. `today` is the New York calendar day (YYYY-MM-DD) the requests are counted on.
- *
- * The backfill may use what is left of `dailyRequests - dailyReservedForUpdates` after today's recorded requests;
- * the reserved part is the daily collectors'. With nothing left it returns `blocked_total_cap` and touches no job.
- * Otherwise jobs run one after another: returned ones first, then interrupted or paused ones, then queued ones,
- * each group newest year first (tv, strategist, ceo, congress_scanned within a year). A job gets a budget of
- * `requestsPerJobRun` or what is left of the day, whichever is less, and what it used is added to the ledger when it
- * ends. The run ends when the allowance is spent, after `backfillMaxMinutes`, when no job is left, or when the model
- * or the archive fails. A session advisory lock is held throughout: a second run returns `already_running`.
+ * What differs between the two daily entry points, the backfill and the daily collectors: the part of the day's
+ * requests they may use, how long they run, which jobs they run in what order, and how much of what is left each
+ * job gets (`remaining` counts the job about to run and the ones after it).
  */
-export async function runBackfill(db: Db, today: string, deps: BackfillDeps): Promise<BackfillSummary> {
-  const limits = { ...MODELS, ...deps.limits };
-  const locked = await withAdvisoryLock(db, BACKFILL_LOCK, async (): Promise<BackfillSummary> => {
+export type QueuePlan = {
+  /** The requests this queue may use on the day in all, before today's recorded ones are taken off. */
+  allowed: number;
+  maxMinutes: number;
+  /** The jobs to run, in order. Called once the allowance is known to be there, so a queue can create its jobs first. */
+  jobs: () => Promise<(typeof job.$inferSelect)[]>;
+  budgetFor: (left: number, remaining: number) => number;
+};
+
+/**
+ * Runs a queue of jobs one after another for `today` (the New York calendar day the requests are counted on), under
+ * the session advisory lock that keeps a backfill and a daily run from overlapping: a second run returns
+ * `already_running`. With nothing left of the day's allowance it returns `blocked_total_cap` without asking the queue
+ * for its jobs. Each job gets the budget the plan gives it, and what it used is added to the ledger when it ends,
+ * also when it threw. The run ends when the allowance is spent, after `maxMinutes`, when no job is left, or when
+ * the model or the archive fails (those stops would repeat for the next job).
+ */
+export async function runQueue(db: Db, today: string, deps: BackfillDeps, plan: QueuePlan): Promise<BackfillSummary> {
+  const locked = await withAdvisoryLock(db, COLLECT_LOCK, async (): Promise<BackfillSummary> => {
     const now = deps.now ?? (() => new Date());
-    const stopAt = new Date(now().getTime() + limits.backfillMaxMinutes * 60_000);
-    let left = limits.dailyRequests - limits.dailyReservedForUpdates - (await usedOn(db, today));
+    const stopAt = new Date(now().getTime() + plan.maxMinutes * 60_000);
+    let left = plan.allowed - (await usedOn(db, today));
     if (left <= 0) return { status: 'blocked_total_cap' };
 
-    const order: Partial<Record<JobStatus, number>> = { returned: 0, running: 1, capped: 1, queued: 2 };
-    const waiting = (await db.select().from(job).where(and(inArray(job.status, ['returned', 'running', 'capped', 'queued']), inArray(job.feed, [...FEEDS]), isNotNull(job.year)))).sort(
-      (a, b) => order[a.status]! - order[b.status]! || newestFirst(a, b),
-    );
-
+    const waiting = await plan.jobs();
     const shared = withSharedPacing(deps);
     const summary: Extract<BackfillSummary, { status: 'ran' }> = { status: 'ran', jobs: [], requests: 0, drafts: 0, stoppedBy: 'no_jobs_left' };
-    for (const next of waiting) {
+    for (const [index, next] of waiting.entries()) {
       if (left <= 0) summary.stoppedBy = 'allowance';
       else if (now() >= stopAt) summary.stoppedBy = 'time';
       if (summary.stoppedBy !== 'no_jobs_left') break;
 
-      const budget = new RequestBudget(Math.min(limits.requestsPerJobRun, left), 0);
+      const budget = new RequestBudget(plan.budgetFor(left, waiting.length - index), 0);
       let run: JobRun;
       try {
         run = await collect(db, next.id, { ...shared, budget, stopAt });
@@ -411,7 +459,7 @@ export async function runBackfill(db: Db, today: string, deps: BackfillDeps): Pr
         await recordUsage(db, today, budget.used); // also when the job threw: the requests were made
       }
       left -= budget.used;
-      summary.jobs.push({ id: next.id, feed: next.feed, year: next.year, status: run.status, requests: budget.used, drafts: run.drafts, stopped: run.stopped });
+      summary.jobs.push({ id: next.id, feed: next.feed, year: next.year, day: next.day, status: run.status, requests: budget.used, drafts: run.drafts, stopped: run.stopped });
       summary.requests += budget.used;
       summary.drafts += run.drafts;
       const fatal = ENDS_THE_RUN.find((stop) => stop === run.stopped);
@@ -424,4 +472,25 @@ export async function runBackfill(db: Db, today: string, deps: BackfillDeps): Pr
     return summary;
   });
   return locked.ran ? locked.result : { status: 'already_running' };
+}
+
+/**
+ * The daily backfill run (see runQueue). The backfill may use what is left of `dailyRequests -
+ * dailyReservedForUpdates` after today's recorded requests; the reserved part is the daily collectors'. Jobs with a
+ * year run in this order: returned ones first, then interrupted or paused ones, then queued ones, each group newest
+ * year first (tv, strategist, ceo, congress_scanned within a year). A job gets a budget of `requestsPerJobRun` or
+ * what is left of the day, whichever is less, and the run lasts at most `backfillMaxMinutes`. Daily jobs are not its.
+ */
+export function runBackfill(db: Db, today: string, deps: BackfillDeps): Promise<BackfillSummary> {
+  const limits = { ...MODELS, ...deps.limits };
+  const order: Partial<Record<JobStatus, number>> = { returned: 0, running: 1, capped: 1, queued: 2 };
+  return runQueue(db, today, deps, {
+    allowed: limits.dailyRequests - limits.dailyReservedForUpdates,
+    maxMinutes: limits.backfillMaxMinutes,
+    budgetFor: (left) => Math.min(limits.requestsPerJobRun, left),
+    jobs: async () =>
+      (await db.select().from(job).where(and(inArray(job.status, ['returned', 'running', 'capped', 'queued']), inArray(job.feed, [...FEEDS]), isNotNull(job.year)))).sort(
+        (a, b) => order[a.status]! - order[b.status]! || newestFirst(a, b),
+      ),
+  });
 }

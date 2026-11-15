@@ -217,6 +217,7 @@ export const job = pgTable(
     id: serial('id').primaryKey(),
     feed: text('feed').notNull(),
     year: integer('year'),
+    day: day('day'), // a daily job's New York calendar day; a backfill job has a year and no day
     status: text('status').$type<JobStatus>().notNull().default('queued'),
     cursor: jsonb('cursor'), // where a stopped collector resumes
     mistakes: jsonb('mistakes').$type<JobMistake[]>(), // the wrong spot-checked drafts of a returned job
@@ -226,8 +227,11 @@ export const job = pgTable(
     costCap: doublePrecision('cost_cap'),
     errorRate: doublePrecision('error_rate'),
   },
-  // One backfill job per feed and year.
-  (t) => [uniqueIndex('job_feed_year_uq').on(t.feed, t.year).where(sql`${t.year} is not null`)],
+  // One backfill job per feed and year, one daily job per feed and day.
+  (t) => [
+    uniqueIndex('job_feed_year_uq').on(t.feed, t.year).where(sql`${t.year} is not null`),
+    uniqueIndex('job_feed_day_uq').on(t.feed, t.day).where(sql`${t.day} is not null`),
+  ],
 );
 
 /**
@@ -311,6 +315,8 @@ export const flag = pgTable('flag', {
   email: text('email'),
   reason: text('reason').notNull(),
   status: text('status').$type<FlagStatus>().notNull().default('open'),
+  decidedAt: ts('decided_at'), // when a reviewer upheld or dismissed it
+  decisionNote: text('decision_note'), // the reviewer's reason
 });
 
 export const changeLog = pgTable('change_log', {

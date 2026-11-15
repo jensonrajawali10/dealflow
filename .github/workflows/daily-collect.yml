@@ -1,0 +1,38 @@
+name: Daily collection
+
+# Daily at 13:00 UTC, before the backfill: the AI collectors read the last 2 days for TV pundits, strategists and
+# CEOs on the free model tier. They come first, so they may use all of the day's request allowance.
+on:
+  schedule:
+    - cron: '0 13 * * *' # 13:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run at a time, shared with the backfill: it waits for this run instead of spending the same allowance alongside it.
+concurrency:
+  group: model-collect
+  cancel-in-progress: false
+
+jobs:
+  daily-collect:
+    runs-on: ubuntu-latest
+    # The run stops starting new work after 60 minutes (dailyMaxMinutes in config/models.ts).
+    # A run cut short loses little: progress is saved as it goes, and the next run takes up the rest.
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # The job expects the latest tables: apply any new migration first.
+      - run: npm run db:migrate
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - run: npm run job:daily-collect
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          MODEL_API_KEY: ${{ secrets.MODEL_API_KEY }}

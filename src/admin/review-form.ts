@@ -1,3 +1,4 @@
+import type { CallPatch } from '../core/calls';
 import { CALL_TYPES, CONFIDENCES, DIRECTIONS, NOT_SCORABLE_REASONS } from '../core/types';
 import type { draft, source } from '../db/schema';
 import type { ReviewPatch } from '../review/review';
@@ -32,8 +33,14 @@ export type FormValues = Record<FormField, string>;
 const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
-/** A draft and its source as the form shows them. */
-export function valuesOf(row: typeof draft.$inferSelect, src: typeof source.$inferSelect | null): FormValues {
+/** A draft and its source as the form shows them. A published call has the same fields, minus the confidence. */
+export function valuesOf(
+  row: Pick<
+    typeof draft.$inferSelect,
+    'personId' | 'assetId' | 'type' | 'direction' | 'madeAt' | 'targetValue' | 'deadline' | 'claimText' | 'resolutionTest' | 'claimTopic' | 'deadlineMoved' | 'notScorableReason'
+  > & { confidence?: string | null },
+  src: typeof source.$inferSelect | null,
+): FormValues {
   const text = (v: unknown) => (v === null || v === undefined ? '' : String(v));
   return {
     personId: text(row.personId),
@@ -107,6 +114,21 @@ const day = (s: string, label: string): string | null => {
   if (!DAY.test(t) || Number.isNaN(Date.parse(t)) || !dayOk(t)) throw new FieldError(`${label} must look like 2026-01-31.`);
   return t;
 };
+
+/**
+ * The review form's fields that correct a published call, for a flag that is upheld. They map one-to-one onto
+ * CallPatch. Left out: the confidence (a draft has it, a call does not), the source fields (a source is replaced as a
+ * whole), the deadline-moved box and the resolution (claims are resolved on their own page).
+ */
+export const CALL_FIELDS = ['personId', 'assetId', 'type', 'direction', 'madeAt', 'targetValue', 'deadline', 'claimText', 'resolutionTest', 'claimTopic', 'notScorableReason'] as const satisfies readonly FormField[];
+
+/**
+ * The correction a form asks for, from the patch parsePatch made of it: only the CALL_FIELDS the form actually
+ * sent (a field it did not send is left alone; one sent blank is cleared).
+ */
+export function callPatchOf(parsed: ReviewPatch, form: FormData): CallPatch {
+  return Object.fromEntries(CALL_FIELDS.filter((k) => form.has(k)).map((k) => [k, parsed[k]])) as CallPatch;
+}
 
 /** The patch a "Save fix and publish" form asks for: every field as typed (blank clears it); reviewDraft drops what didn't change. */
 export function parsePatch(v: FormValues): Parsed {

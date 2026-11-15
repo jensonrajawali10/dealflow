@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { describeRun, parseArgs } from '../../src/jobs/backfill';
+import { parseArgs } from '../../src/jobs/backfill';
+import { describeRun } from '../../src/jobs/describe-run';
 
 const NOW = new Date('2026-11-15T15:00:00Z');
 
@@ -37,8 +38,8 @@ it('refuses arguments it does not understand', () => {
 });
 
 it('says in plain words how a run went', () => {
-  expect(describeRun({ status: 'blocked_total_cap' }, '2026-11-15')).toBe("Backfill not started: today's request allowance (2026-11-15, New York) is spent.");
-  expect(describeRun({ status: 'already_running' }, '2026-11-15')).toBe('Backfill not started: another backfill run holds the lock.');
+  expect(describeRun({ status: 'blocked_total_cap' }, '2026-11-15', 'Backfill')).toBe("Backfill not started: today's request allowance (2026-11-15, New York) is spent.");
+  expect(describeRun({ status: 'already_running' }, '2026-11-15', 'Backfill')).toBe('Backfill not started: another run holds the lock.');
   const text = describeRun(
     {
       status: 'ran',
@@ -51,6 +52,7 @@ it('says in plain words how a run went', () => {
       stoppedBy: 'time',
     },
     '2026-11-15',
+    'Backfill',
   );
   expect(text.split('\n')).toEqual([
     'Backfill for 2026-11-15 (New York): 2 jobs, 162 model requests, 35 drafts stored. Ended because the time limit was reached.',
@@ -67,10 +69,10 @@ const workflow = parse(text) as {
   jobs: Record<string, { 'timeout-minutes'?: number; strategy?: unknown; steps: Step[] }>;
 };
 
-it('the backfill workflow runs once a day at 14:30 UTC and by hand, one run at a time', () => {
+it('the backfill workflow runs once a day at 14:30 UTC and by hand, one run at a time with the daily collectors', () => {
   expect(workflow.on.schedule).toEqual([{ cron: '30 14 * * *' }]);
   expect(workflow.on).toHaveProperty('workflow_dispatch');
-  expect(workflow.concurrency).toEqual({ group: 'backfill', 'cancel-in-progress': false });
+  expect(workflow.concurrency).toEqual({ group: 'model-collect', 'cancel-in-progress': false });
 });
 
 it('the backfill workflow is one job of at most 330 minutes that migrates, then runs the backfill', () => {

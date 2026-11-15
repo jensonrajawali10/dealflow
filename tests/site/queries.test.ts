@@ -243,7 +243,7 @@ it('submitFlag stores an open flag only for a valid email and a reason of at lea
 
   expect(await submitFlag(db, { callId: id, email: ' reader@example.com ', reason: ' 1234567890 ' })).toEqual({ ok: true });
   expect(await db.select().from(flag)).toEqual([
-    { id: expect.any(Number), callId: id, email: 'reader@example.com', reason: '1234567890', status: 'open' },
+    { id: expect.any(Number), callId: id, email: 'reader@example.com', reason: '1234567890', status: 'open', decidedAt: null, decisionNote: null },
   ]);
   expect((await getCallPage(db, id))?.openFlag).toBe(true);
 });
