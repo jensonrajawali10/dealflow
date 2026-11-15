@@ -42,10 +42,13 @@ const BACKFILL_LOCK = 7_301_002;
 export type Stop = 'budget' | 'rate_limited' | 'model_error' | 'archive_down' | 'discovery' | 'time';
 
 /**
- * Where a job resumes: `unit` is the index of its first unit that is not finished. `retry` says discovery failed for
- * that unit, so it is searched again. `note` says why a paused job stopped, when that is not just the day's budget.
+ * Where a job resumes: `unit` is the index of its first unit that is not finished and `key` is that unit's key (a
+ * person unit's `<slug>|<from>|<to>`, a scanned filing's `draft:<id>`), so a list that changed since (a person
+ * removed, a window narrowed) is not read at the wrong index. A cursor without a key resumes at its index. `retry`
+ * says discovery failed for that unit, so it is searched again. `note` says why a paused job stopped, when that is
+ * not just the day's budget.
  */
-type Cursor = { unit: number; retry?: true; note?: string };
+type Cursor = { unit: number; key?: string; retry?: true; note?: string };
 
 /**
  * What a run needs from outside; everything but the model and the budget has a working default. `fetchImpl`,
@@ -143,11 +146,13 @@ async function collect(db: Db, jobId: number, given: RunDeps): Promise<JobRun> {
   const returned = row.status === 'returned';
   const saved: Cursor = returned ? { unit: 0 } : ((row.cursor as Cursor | null) ?? { unit: 0 });
   await db.transaction(async (tx) => {
-    if (returned) await startOver(tx, jobId);
+    if (returned) await startOver(tx, jobId, feed);
     await tx.update(job).set({ status: 'running', cursor: saved }).where(eq(job.id, jobId));
   });
 
   let drafts = 0;
+  /** The cursor that points at unit `index`, with its key; set once the units are known. */
+  let cursorAt: (index: number) => Cursor = (index) => ({ unit: index });
   const people = deps.people ?? loadPeopleConfig();
   /** Adds the requests a step used to the job's total and, when given, moves its cursor. */
   const setJob = (conn: Conn, used: number, cursor?: Cursor) =>
@@ -191,7 +196,7 @@ async function collect(db: Db, jobId: number, given: RunDeps): Promise<JobRun> {
         }
         // A clip the search no longer returns has no text to read.
         if (lost.length > 0) await tx.delete(jobPage).where(and(inArray(jobPage.id, lost), isNull(jobPage.text)));
-        await setJob(tx, 0, { unit: index, ...(failed ? { retry: true, note } : {}) });
+        await setJob(tx, 0, { ...cursorAt(index), ...(failed ? { retry: true, note } : {}) });
       });
       pages = await stored();
     }
@@ -209,11 +214,11 @@ async function collect(db: Db, jobId: number, given: RunDeps): Promise<JobRun> {
       await db.transaction(async (tx) => {
         const finished = batch.slice(0, summary.nextPage).map((p) => p.id);
         if (finished.length > 0) await tx.update(jobPage).set({ done: true, text: null }).where(inArray(jobPage.id, finished));
-        await setJob(tx, budget.used - before, unitDone ? { unit: index + 1 } : undefined);
+        await setJob(tx, budget.used - before, unitDone ? cursorAt(index + 1) : undefined);
       });
       if (summary.stopped) return { stopped: summary.stopped, note: summary.message ?? note, retry: failed };
     }
-    if (todo.length === 0 && !failed) await setJob(db, 0, { unit: index + 1 }); // nothing to read: the unit is finished
+    if (todo.length === 0 && !failed) await setJob(db, 0, cursorAt(index + 1)); // nothing to read: the unit is finished
     return failed ? { stopped: 'discovery', note, retry: true } : { stopped: null };
   }
 
@@ -223,20 +228,31 @@ async function collect(db: Db, jobId: number, given: RunDeps): Promise<JobRun> {
     const before = budget.used;
     const result = await (deps.readScanned ?? extractScannedFiling)(db, filing.id, { model, budget, now: deps.now, jobId });
     drafts += result.drafts;
-    await setJob(db, budget.used - before, result.stopped ? undefined : { unit: index + 1 });
+    await setJob(db, budget.used - before, result.stopped ? undefined : cursorAt(index + 1));
     return { stopped: result.stopped, note: result.stopped === 'model_error' ? `The model failed on the scanned filing of draft ${filing.id}` : undefined };
   }
 
-  const units: ((index: number, retry: boolean) => Promise<UnitEnd>)[] =
+  const units: { key: string; read: (index: number, retry: boolean) => Promise<UnitEnd> }[] =
     feed === 'congress_scanned'
-      ? (await scannedFilings(db, year)).map((filing) => (index: number) => readFiling(filing, index))
-      : personUnits(feed, year, people).map((unit) => (index: number, retry: boolean) => readPersonUnit(unit, index, retry));
+      ? (await scannedFilings(db, year)).map((filing) => ({ key: `draft:${filing.id}`, read: (index: number) => readFiling(filing, index) }))
+      : personUnits(feed, year, people).map((unit) => ({ key: unit.key, read: (index: number, retry: boolean) => readPersonUnit(unit, index, retry) }));
+  cursorAt = (index) => ({ unit: index, ...(units[index] ? { key: units[index].key } : {}) });
 
-  for (let at = Math.min(saved.unit, units.length); at < units.length; at++) {
-    const retry = at === saved.unit && saved.retry === true;
-    const end: UnitEnd = deps.stopAt && now() >= deps.stopAt ? { stopped: 'time', retry } : await units[at](at, retry);
+  // Resume at the saved unit. If the list has changed so that the saved key is not at the saved index, follow the
+  // key; if it is gone, start from the first unit (a finished page is never read twice).
+  let start = saved.unit;
+  let resumed = true; // false when the saved unit is gone, so its retry mark means nothing
+  if (saved.key !== undefined && units[saved.unit]?.key !== saved.key) {
+    const found = units.findIndex((u) => u.key === saved.key);
+    resumed = found >= 0;
+    start = Math.max(0, found);
+  }
+
+  for (let at = Math.min(start, units.length); at < units.length; at++) {
+    const retry = resumed && at === start && saved.retry === true;
+    const end: UnitEnd = deps.stopAt && now() >= deps.stopAt ? { stopped: 'time', retry } : await units[at].read(at, retry);
     if (!end.stopped) continue;
-    const cursor: Cursor = { unit: at, ...(end.retry ? { retry: true } : {}), ...(end.note ? { note: end.note } : {}) };
+    const cursor: Cursor = { ...cursorAt(at), ...(end.retry ? { retry: true } : {}), ...(end.note ? { note: end.note } : {}) };
     await db.update(job).set({ status: 'capped', cursor }).where(eq(job.id, jobId));
     log(`Job ${jobId} (${feed} ${year}) paused at unit ${at + 1} of ${units.length}: ${end.stopped}`);
     return { status: 'capped', drafts, stopped: end.stopped };
@@ -254,22 +270,49 @@ async function collect(db: Db, jobId: number, given: RunDeps): Promise<JobRun> {
 }
 
 /**
- * Prepares a returned job to be collected again from its first unit. Nothing a person decided is changed: published
- * and rejected drafts keep their content, their external ids and their calls.
+ * Prepares a returned job to be collected again from its first unit. What a person decided is not changed:
+ * published and rejected drafts keep their content, status, external ids, `wrong` verdict, review log and calls.
  * - Its pages are marked not done. A caption clip whose text was given back is searched for again when its unit is
  *   visited.
  * - Drafts that were never reviewed (`discarded` by finalizeJob, or `auto_rejected`) give up their external ids, so
  *   their pages are read again and can store fresh drafts. The rows stay as a record of the first attempt.
- * - The earlier spot-check's `sampled` marks are cleared, so the new drafts get a spot-check of their own and the
- *   job's error rate is that of the new attempt. Each draft keeps its `wrong` verdict and its review log.
+ * - For a congress_scanned job, a filing whose row drafts from this job were all given up goes back to `pending`
+ *   (the reader marked it `published` when it stored them), so it is read again; a filing with any kept row stays
+ *   as it is, because reading it again would duplicate rows a person has seen.
+ * - The `sampled` mark is cleared on every draft of the job, kept ones too, so the new attempt gets a spot-check of
+ *   its own and the job's error rate is that of the new attempt. Only the mark changes, not the verdict.
  */
-async function startOver(tx: Conn, jobId: number): Promise<void> {
+async function startOver(tx: Conn, jobId: number, feed: Feed): Promise<void> {
   await tx.update(jobPage).set({ done: false }).where(eq(jobPage.jobId, jobId));
+  if (feed === 'congress_scanned') await reopenFilings(tx, jobId);
   await tx
     .update(draft)
     .set({ externalId: null })
     .where(and(eq(draft.jobId, jobId), inArray(draft.status, ['discarded', 'auto_rejected'])));
   await tx.update(draft).set({ sampled: false }).where(and(eq(draft.jobId, jobId), eq(draft.sampled, true)));
+}
+
+/** Sends the filings whose rows from this job are all unreviewed-and-given-up back to `pending`. Runs before their ids are cleared. */
+async function reopenFilings(tx: Conn, jobId: number): Promise<void> {
+  const rows = await tx
+    .select({ externalId: draft.externalId, status: draft.status })
+    .from(draft)
+    .where(and(eq(draft.jobId, jobId), like(draft.externalId, '%:scan:%')));
+  const kept = new Map<string, boolean>(); // filing external id → has a row a person decided or is still to decide
+  for (const r of rows) {
+    const filingId = r.externalId!.replace(/:scan:\d+$/, '');
+    kept.set(filingId, (kept.get(filingId) ?? false) || !['discarded', 'auto_rejected'].includes(r.status));
+  }
+  for (const [filingId, hasKept] of kept) {
+    if (hasKept) continue;
+    await tx
+      .update(draft)
+      .set({
+        status: 'pending',
+        agentNotes: sql`${draft.agentNotes} || E'\n' || ${"Sent back for another reading after the job's spot-check failed."}`,
+      })
+      .where(and(eq(draft.kind, 'unparsed_filing'), eq(draft.externalId, filingId), eq(draft.status, 'published')));
+  }
 }
 
 /** The scanned filings the importer listed under a year, in draft id order, whatever has become of them since. */

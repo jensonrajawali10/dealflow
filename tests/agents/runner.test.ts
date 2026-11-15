@@ -266,6 +266,8 @@ it('reruns a returned job with its mistakes in the prompt and stores fresh draft
   for (const was of kept) {
     const now = after.find((d) => d.id === was.id)!;
     expect(now).toMatchObject({ status: was.status, externalId: was.externalId, callId: was.callId, wrong: was.wrong });
+    expect(was.sampled).toBe(true);
+    expect(now.sampled).toBe(false); // the spot-check of the new attempt is a fresh one
   }
   expect(await db.select().from(call)).toEqual(callsBefore);
   // The discarded drafts stay as a record, without the external ids the fresh drafts now carry.
@@ -545,4 +547,102 @@ it('keeps the request ledger per New York day', async () => {
   await recordUsage(db, nextMorning, 1);
   expect(await usedOn(db, lateEvening)).toBe(7);
   expect(await usedOn(db, nextMorning)).toBe(1);
+});
+
+const MEMBER: PersonConfig = {
+  slug: 'sample-member',
+  name: 'Sample Member',
+  group: 'tv',
+  role: 'Representative',
+  organization: 'US House',
+  aliases: [],
+  active_from: '2012-01-01',
+};
+
+it('reads a filing again when a returned scanned job discarded all its rows, and leaves a filing with a kept row alone', async () => {
+  const db = await setup([]);
+  const [member] = await db.insert(person).values({ slug: MEMBER.slug, name: MEMBER.name, group: 'congress' }).returning();
+  const a = await scannedFiling(db, '8216001', 2014, member.id);
+  const b = await scannedFiling(db, '8216002', 2014, member.id);
+  const [jobId] = await createJobs(db, ['congress_scanned'], [2014]);
+  const model: ExtractionModel = {
+    async extract() {
+      return { json: { rows: [scannedRow(2014), scannedRow(2014)] }, usage: { inputTokens: 10, outputTokens: 5 } };
+    },
+  };
+  const first = deps({ model, readScanned: readScannedWith(1), people: [MEMBER] });
+  expect(await runJob(db, jobId, first)).toBe('awaiting_review');
+
+  // The reviewer approves one row of filing B and rejects the other; filing A's rows were never sampled.
+  const rowsOf = (prefix: string) => db.select().from(draft).where(like(draft.externalId, `${prefix}:scan:%`)).orderBy(asc(draft.id));
+  const [b0, b1] = await rowsOf('house:8216002');
+  await db.update(draft).set({ sampled: false, status: 'pending' }).where(like(draft.externalId, 'house:8216001:scan:%'));
+  await reviewDraft(db, b0.id, 'approve', undefined, undefined, 'admin', [MEMBER]);
+  await reviewDraft(db, b1.id, 'reject', undefined, 'Not a trade', 'admin', [MEMBER]);
+  expect(await finalizeJob(db, jobId, [MEMBER])).toBe('returned');
+  const aRows = await db.select().from(draft).where(and(eq(draft.jobId, jobId), eq(draft.status, 'discarded')));
+  expect(aRows).toHaveLength(2);
+  const bBefore = await rowsOf('house:8216002');
+  const callsBefore = await db.select().from(call);
+  expect(callsBefore).toHaveLength(1);
+
+  const read: number[] = [];
+  const readScanned: NonNullable<RunDeps['readScanned']> = (d, id, x) => {
+    read.push(id);
+    return readScannedWith(1)(d, id, x);
+  };
+  expect(await runJob(db, jobId, deps({ model, readScanned, people: [MEMBER] }))).toBe('awaiting_review');
+
+  expect(read).toEqual([a]); // B has a decided row, so it is not read again
+  const aNow = await rowsOf('house:8216001');
+  expect(aNow.map((r) => [r.externalId, r.jobId, r.status])).toEqual([
+    ['house:8216001:scan:0', jobId, 'sampled'],
+    ['house:8216001:scan:1', jobId, 'sampled'],
+  ]);
+  const filing = async (id: number) => (await db.select().from(draft).where(eq(draft.id, id)))[0];
+  const aFiling = await filing(a);
+  expect(aFiling.status).toBe('published');
+  expect(aFiling.agentNotes).toContain("Sent back for another reading after the job's spot-check failed.");
+  expect(aFiling.agentNotes).toContain('Rows drafted by the scanned-filing reader: 2.'); // the history stays
+  const bAfter = await rowsOf('house:8216002');
+  expect(bAfter.map((r) => [r.id, r.status, r.externalId, r.callId, r.wrong])).toEqual(bBefore.map((r) => [r.id, r.status, r.externalId, r.callId, r.wrong]));
+  expect((await filing(b)).agentNotes).not.toContain('Sent back');
+  expect(await db.select().from(call)).toEqual(callsBefore);
+  // the two discarded rows of the first attempt stay as a record, without their ids
+  expect(await db.select().from(draft).where(and(eq(draft.jobId, jobId), eq(draft.status, 'discarded'), isNull(draft.externalId)))).toHaveLength(2);
+});
+
+/** A tv person with one unit (January 2020). */
+const oneUnit = (slug: string): PersonConfig => ({ ...PAT, slug, name: slug, active_to: '2020-01-31' });
+
+it('resumes at a saved unit by its key when a person before it has been removed from the list', async () => {
+  const amy = oneUnit('amy-early');
+  const pat = oneUnit('pat-pundit');
+  const db = await setup([amy, pat]);
+  const [jobId] = await createJobs(db, ['tv'], [2020]);
+  const amyUnit = 'amy-early|2020-01-01|2020-01-31';
+  const patUnit = 'pat-pundit|2020-01-01|2020-01-31';
+  const found = { [amyUnit]: [clip('a1', '2020-01-10', 'amy-early')], [patUnit]: [clip('p1', '2020-01-10', 'pat-pundit')] };
+
+  const first = deps({ model: fakeModel().model, discover: fakeDiscover(found).discover, people: [amy, pat], budget: new RequestBudget(1, 0) });
+  expect(await runJob(db, jobId, first)).toBe('capped');
+  expect((await jobRow(db, jobId)).cursor).toMatchObject({ unit: 1, key: patUnit });
+
+  // Amy is removed: Pat is now unit 0, and index 1 points at nothing.
+  const second = fakeDiscover(found);
+  const model = fakeModel();
+  expect(await runJob(db, jobId, deps({ model: model.model, discover: second.discover, people: [pat] }))).toBe('awaiting_review');
+  expect(second.calls).toEqual([]); // Pat's pages were stored before the budget ran out
+  expect(model.asked).toEqual(urls(found[patUnit]));
+});
+
+it('starts from the first unit when the saved unit key is no longer in the list', async () => {
+  const amy = oneUnit('amy-early');
+  const pat = oneUnit('pat-pundit');
+  const db = await setup([amy, pat]);
+  const [jobId] = await createJobs(db, ['tv'], [2020]);
+  await db.update(job).set({ status: 'capped', cursor: { unit: 1, key: 'ghost|2020-01-01|2020-01-31' } }).where(eq(job.id, jobId));
+  const { discover, calls } = fakeDiscover({});
+  expect(await runJob(db, jobId, deps({ model: fakeModel().model, discover, people: [amy, pat] }))).toBe('published');
+  expect(calls).toEqual(['amy-early|2020-01-01|2020-01-31', 'pat-pundit|2020-01-01|2020-01-31']);
 });
