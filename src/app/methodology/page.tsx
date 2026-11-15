@@ -1,6 +1,10 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { safeHref } from '@/site/display';
+import { connection } from 'next/server';
+import { GROUPS } from '@/core/types';
+import { siteDb } from '@/site/db';
+import { boardText, safeHref } from '@/site/display';
+import { coverageGaps, getCoverage, yearRanges } from '@/site/queries';
 import styles from '@/site/site.module.css';
 
 export const metadata: Metadata = {
@@ -11,8 +15,10 @@ export const metadata: Metadata = {
 const HOUSE = 'https://disclosures-clerk.house.gov/FinancialDisclosure';
 const SENATE = 'https://efdsearch.senate.gov/search/';
 
-/** The scoring rules in plain English. Static: it reads no data. */
-export default function Methodology() {
+/** The scoring rules in plain English. Only the "What is covered so far" section reads data, on every request. */
+export default async function Methodology() {
+  await connection();
+  const coverage = await getCoverage(siteDb());
   const house = safeHref(HOUSE);
   const senate = safeHref(SENATE);
   return (
@@ -199,6 +205,30 @@ export default function Methodology() {
         <a href="https://www.gdeltproject.org/" rel="noreferrer">GDELT Project</a> (https://www.gdeltproject.org/), from
         the Internet Archive’s TV News Archive.
       </p>
+
+      <h2 id="coverage">What is covered so far</h2>
+      <p>The scorecard is built year by year, so some years are still being collected. Here are the years with calls so far.</p>
+      <ul>
+        {GROUPS.map((group) => {
+          const years = coverage[group];
+          if (years.length === 0) {
+            return (
+              <li key={group}>
+                {boardText(group)}: not collected yet.
+              </li>
+            );
+          }
+          const first = years[0];
+          const last = years[years.length - 1];
+          const missing = coverageGaps(years, first, last);
+          return (
+            <li key={group}>
+              {boardText(group)}: {first === last ? first : `${first} to ${last}`}
+              {missing.length > 0 ? `, with no calls yet in ${yearRanges(missing)}` : ''}.
+            </li>
+          );
+        })}
+      </ul>
 
       <h2 id="corrections">Corrections</h2>
       <p>

@@ -1,0 +1,123 @@
+# Launch check
+
+**Status (2026-11-16): the script is written and has been run once, on development data only.** It cannot say "ready to launch" on its own: a few things it cannot see are in the manual list at the bottom. You decide when to launch.
+
+## How to run it
+
+From the project folder, against whatever database `DATABASE_URL` points to (your local `.env`):
+
+```bash
+npm run launch-check
+```
+
+To also run the whole test suite (takes a few minutes), add the flag:
+
+```bash
+npm run launch-check -- --with-tests
+```
+
+It only reads. It changes nothing, calls no outside service and spends nothing. It prints one line per check, then a total, and finishes with "failed" (exit code 1) if any line says FAIL, otherwise "fine" (exit code 0).
+
+What the three words mean:
+
+- **PASS**: this check is fine.
+- **NOTE**: not a failure, but a number you should look at. Most of them are expected while the backfill is still running.
+- **FAIL**: something has to be fixed before launch. The line says what to run.
+
+## What each line checks
+
+| Line | What it checks | When it says FAIL |
+|---|---|---|
+| Sources | Every published call has a source link and an archived copy of the page | Any call lacks one. It gives the count and the first five call numbers |
+| Coverage: tv, strategist, ceo, congress | One line per group: which years from 2012 to this year have at least one call | Only when the group has no calls at all. Missing years are a NOTE, because the backfill is free and slow and the site launches with the years that are done |
+| Scoring | Every call has a score row, which the nightly scoring job writes for every call (open and not scorable ones too) | Some calls have none. Run `npm run job:score-all` |
+| Prices | The newest price day is at most 5 days before today | Older than that, or no prices at all. Run `npm run job:load-prices` |
+| Waiting for a person | Drafts waiting for review, open flags from visitors, and CEO claims past their deadline that nobody has marked true or false | Never. It is a NOTE with the three counts, or PASS when all three are zero |
+| Collectors | The collection jobs counted by status, and why a paused job stopped | Never. It is always a NOTE, because the backfill is expected to be in progress |
+| People list | Everyone in `config/people.yaml` is in the database, and nobody is in the database who is not in the file (members of Congress are not in the file and are left out) | The two differ. Run `npm run job:sync-people` |
+| Scoring cases | Each hand-worked scoring example in `tests/fixtures/scoring-cases.yaml` has the initials of the person who re-derived it by hand | Some have nobody's initials. It gives how many |
+| Admin login | `ADMIN_PASSWORD` and `SESSION_SECRET` (at least 32 characters) are both set. It never prints them | Either is missing, or the secret is too short |
+| Model key | Only whether `MODEL_API_KEY` is set. It never prints it | Never. It is always a NOTE |
+| Tests | With `--with-tests`: runs `npx vitest run` and reports pass or fail | The tests fail. Without the flag it is a NOTE saying "not run" |
+
+If a check itself breaks (for example a database error), that line says FAIL with the error message, and the other lines still run.
+
+## A real run, on development data
+
+- **Date:** 2026-11-16.
+- **Database:** a copy of `.pglite-smoke`, the local development database that holds the October 2026 trial import of House filings (209 trades by 17 members, from 1 to 31 October 2026; see `congress-backfill-report.md`). The copy was brought up to the current table layout with `npm run db:migrate` first. It is **development data, not live data**: the real production database does not exist yet, so a real launch check has never been run.
+- **Command:** `npm run launch-check` (no `--with-tests`).
+- **Reading it:** the many FAIL lines are expected for this database. It has no strategists, TV pundits or CEOs, no prices, no scores and no people list loaded, because none of those steps has run against it. That is what the check is for: on a database that is ready, these lines turn to PASS or NOTE.
+
+The output, as printed (the two "`.env` not found" lines the tool prints first are left out; there is no `.env` file on this laptop):
+
+```text
+PASS  Sources: every published call has a source link and an archived copy (209 checked)
+FAIL  Coverage: tv: no calls yet
+FAIL  Coverage: strategist: no calls yet
+FAIL  Coverage: ceo: no calls yet
+NOTE  Coverage: congress: calls in 2026; none in 2012-2025
+FAIL  Scoring: 209 of 209 calls have no outcome: run the scoring job (npm run job:score-all)
+FAIL  Prices: no prices are loaded: run the price job (npm run job:load-prices)
+NOTE  Waiting for a person: 3 drafts waiting for review, 0 open flags, 0 claims past their deadline without a resolution
+NOTE  Collectors: no jobs yet
+FAIL  People list: in config/people.yaml but not in the database: adam-parker, andy-jassy, art-cashin, barry-bannister, barry-knapp and 84 more: run the people sync (npm run job:sync-people)
+FAIL  Scoring cases: 56 of 56 cases have nobody’s name in checked_by
+FAIL  Admin login: ADMIN_PASSWORD and SESSION_SECRET (at least 32 characters) must both be set; until then the admin area is closed
+NOTE  Model key: MODEL_API_KEY is not set
+NOTE  Tests: not run; use --with-tests
+1 PASS, 5 NOTE, 8 FAIL
+```
+
+The command finished with exit code 1, as it should with FAIL lines. The test suite itself is run separately before each commit; this document's run did not use `--with-tests`.
+
+Two lines to know about:
+
+- **Scoring cases** counts all 56 hand-worked cases, not only the ten that carry the founder's initials in the build notes. Every case has an empty `checked_by` today. You (or whoever re-derives them) write initials in that field, in `tests/fixtures/scoring-cases.yaml`, one case at a time.
+- **People list** needed a command that did not exist before: `npm run job:sync-people` was added together with this check. Run it once after you approve the people list, against the database you want to launch with.
+
+## What the script cannot check: your list before launch
+
+Tick each when done. None of these is a code fix I can finish for you; each needs you, a decision, or a real service.
+
+### Decisions only you can make
+
+- [ ] **The people list is approved.** Read `docs/decisions/people-list.md`, fix or approve every entry, then run `npm run job:sync-people`. Nothing in the code stops collection if the list is unapproved; only the missing model key does. Do not add `MODEL_API_KEY` or push the workflows before you approve.
+- [ ] **Spot-check 20 Congress trades.** The table is in `docs/decisions/congress-backfill-report.md`: open each filing link, find the row and compare the date, ticker, direction and owner. All 20 should match.
+- [ ] **Hand-check the scoring examples.** For each case in `tests/fixtures/scoring-cases.yaml`, re-derive the answer and write your initials in `checked_by`. The launch check's "Scoring cases" line then turns PASS.
+- [ ] **Legal advice on reading sites that opt out of AI agents.** The collector skips any site whose `robots.txt` says no to AI agents (`respectAiOptOut` in `config/sources.ts`). Turning that off is your call, after advice. Note that the big TV outlets opt out, and TV captions from the news archive stop in October 2024, so coverage after that date depends on sources not found yet.
+- [ ] **Whether scanned Congress filings may go to the free model tier.** Those filings contain names and sometimes home addresses, and the free Google tier may use what it receives to improve its products and let people read it. The alternative is reading them on your own laptop (PaddleOCR; see `.superpowers/sdd/scanned-pdf-facts.md`). Until you decide, do not run the `congress_scanned` jobs.
+- [ ] **The Senate filings.** Parked: the Senate site refuses requests from this network, its agreement allows news use only, and it drops a senator six years after leaving office. It needs a US network (GitHub's servers, untested) and a decision from you. The branch `senate` is not merged.
+- [ ] **The design direction** chosen in the separate design chat, applied to the site.
+- [ ] **A contact email for the SEC.** The SEC asks automated readers to identify themselves with a contact email. You supply it.
+- [ ] **How to pay for the link-check workflow.** Checking every source link daily can use far more than the 2,000 free GitHub Actions minutes a month on a private repo. Choose: make the repo public, check weekly, or check fewer links.
+
+### Safety on the public site (not built yet)
+
+- [ ] **Rate limit on the admin login.** Today only the password stands in the way, and every wrong guess is free. Needs building.
+- [ ] **Rate limit or cap on the flag form.** Anyone can open unlimited flags; each one puts a call under "Under review" and stores an email address. Pick one: a captcha, a limit per visitor, or a cap on open flags per call. Then it needs building.
+- [ ] **A way to take a published call down entirely.** A reviewer can reject a draft, but nothing withdraws a call that is already public. Decide who may do it and how it shows publicly (for example "withdrawn by the reviewer"), then it needs building.
+
+### The first real runs (nothing below has ever run on the real services)
+
+- [ ] **First migration on real Postgres.** Migrations 0000 to 0012 have only run on the in-memory test database. Run `npm run db:migrate` against the Supabase database and read the result. One migration (0011) adds unique indexes that would fail if a real database already held duplicate threads, so run migrations before any data goes in.
+- [ ] **The "one collector at a time" lock on the real database.** It needs the Supabase session pooler connection string (not the transaction pooler). Test it once with a small script on the real database before the first scheduled backfill.
+- [ ] **The price provider.** Subscribe to the price service, set the key, run one real price load and check: symbols for stocks like Berkshire B, indexes, crypto and delisted names; and that a missing adjusted price does not silently fall back to the plain price.
+- [ ] **The first scoring run in GitHub.** Run "Nightly scoring" by hand once; its log must say `Scored N calls`. (The script that starts it has only been proven on Windows.)
+- [ ] **The Internet Archive save step.** Check one real "save this page" answer, because the way the code reads the archived address has not been tried against the live service.
+- [ ] **The free model key and its limits.** Create the key (no card), read the real daily limits, set the four provisional numbers in `config/models.ts`, and confirm the model name and web address there (both are marked unverified). Also confirm on a real answer: strict JSON format is accepted, the usage and "too many requests" answers look as expected, quotes are copied exactly, and the page reader copes with real sites. The pilot in `backfill-pilot.md` does this.
+- [ ] **Live checks of the news and TV search.** The news article search answered "too many requests" on every test during the build, so its test data is hand-made; the TV search with several names in one question and the exact spelling of the search text are also unchecked. Without a working article search, the 2026 jobs and the daily collectors have no pages.
+- [ ] **A decision on a person whose search keeps failing.** If searching for one person's pages fails every time, that job stays paused at that person forever. Once you know how the search behaves, decide: skip after N tries, or send an alert.
+- [ ] **The pilot itself.** 20 scanned filings (handwriting, scans), the accuracy of TV caption quotes (short, lower-case clips, speaker uncertain) and the model prompts. See `backfill-pilot.md`.
+- [ ] **The full Congress backfill from 2012.** It waits for the production database and the price key. Companies that no longer trade, and tickers that changed, stay in review until the price provider's delisted list is loaded.
+
+### Deploy steps
+
+- [ ] Create the Supabase project, the Vercel project and the secrets (steps in `docs/runbook.md`).
+- [ ] Push the code to GitHub, then merge `build` into `main`. Scheduled jobs only run from the default branch.
+- [ ] Set `ADMIN_PASSWORD` and `SESSION_SECRET` in Vercel, so the admin area opens.
+
+### Measure once real data is in
+
+- [ ] **Person pages.** A page loads every daily price for every asset the person traded, per visit. For a member of Congress with hundreds of tickers that is hundreds of thousands of rows. Open the biggest person page, time it, and thin the chart (for example weekly prices beyond a year) if it is slow.
+- [ ] **The nightly scoring job.** After the Congress backfill it loads all prices in one go inside a 30-minute limit. Run it once with the full data and read how long it takes and how much memory it uses; it may need to work in chunks and get a longer limit.

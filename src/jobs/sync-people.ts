@@ -1,5 +1,7 @@
+import { realpathSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { loadPeopleConfig } from '../core/people';
-import type { Db } from '../db/client';
+import { type Db, getDb } from '../db/client';
 import { person } from '../db/schema';
 
 /**
@@ -47,4 +49,32 @@ export async function syncPeople(
     console.warn(`syncPeople: person rows not in ${path}, kept: ${stale.join(', ')}`);
   }
   return { upserted: people.length, stale };
+}
+
+async function main() {
+  const { upserted, stale } = await syncPeople(getDb());
+  console.log(`Synced ${upserted} people from config/people.yaml${stale.length > 0 ? `; ${stale.length} rows no longer in the file were kept` : ''}`);
+}
+
+/**
+ * Whether node was started with this file (npm run job:sync-people), not a test that imports syncPeople. Node gives an
+ * entry script its real path as import.meta.url, so argv[1] is resolved through any symlinks before comparing.
+ */
+function isScript(): boolean {
+  const script = process.argv[1];
+  if (!script) return false;
+  try {
+    return import.meta.url === pathToFileURL(realpathSync(script)).href;
+  } catch {
+    return false; // argv[1] is no file on disk, so it is not this one
+  }
+}
+
+if (isScript()) {
+  main()
+    .then(() => process.exit(0))
+    .catch((err) => {
+      console.error(err);
+      process.exit(1);
+    });
 }

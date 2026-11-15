@@ -1,5 +1,5 @@
 import { format, parseISO, subMonths } from 'date-fns';
-import { and, asc, desc, eq, gte, inArray, max, min, or, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, max, min, or, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import {
   asset,
@@ -13,7 +13,7 @@ import {
   prices,
   source,
 } from '../db/schema';
-import type { NotScorableReason, Verdict } from '../core/types';
+import type { Group, NotScorableReason, Verdict } from '../core/types';
 import { nyDate } from '../prices/calendar';
 import type { PortfolioDay } from '../scoring/portfolio';
 import { rankLeaderboard, type PersonStats } from '../scoring/stats';
@@ -454,4 +454,40 @@ async function attachPrices(db: Db, threads: ThreadView[]): Promise<void> {
 /** The day a call is placed on a chart: a trade's trade date, any other call's New York date. */
 export function callDay(c: Pick<CallRow, 'type' | 'tradeDate' | 'madeAt'>): string {
   return c.type === 'trade' && c.tradeDate ? c.tradeDate : nyDate(c.madeAt);
+}
+
+/** The New York year of a call: a trade's trade date, any other call's made_at (the same day rule as callDay). */
+const callYear = sql<number>`extract(year from case when ${call.type} = 'trade' and ${call.tradeDate} is not null then ${call.tradeDate}::timestamp else ${call.madeAt} at time zone 'America/New_York' end)`.mapWith(Number);
+
+/** For each group of people, the years (ascending) that have at least one call. A group with no calls has none. */
+export async function getCoverage(db: Db): Promise<Record<Group, number[]>> {
+  const rows = await db
+    .select({ group: person.group, year: callYear })
+    .from(call)
+    .innerJoin(person, eq(person.id, call.personId))
+    .groupBy(person.group, callYear);
+  const years: Record<Group, number[]> = { tv: [], strategist: [], ceo: [], congress: [] };
+  for (const r of rows) years[r.group]?.push(r.year);
+  for (const list of Object.values(years)) list.sort((a, b) => a - b);
+  return years;
+}
+
+/** The years from `from` to `to` (both included) that are not in `years`. */
+export function coverageGaps(years: number[], from: number, to: number): number[] {
+  const have = new Set(years);
+  const gaps: number[] = [];
+  for (let y = from; y <= to; y++) if (!have.has(y)) gaps.push(y);
+  return gaps;
+}
+
+/** Ascending years as runs: 2012-2014, 2016. */
+export function yearRanges(years: number[]): string {
+  const runs: string[] = [];
+  for (let i = 0; i < years.length; ) {
+    let j = i;
+    while (j + 1 < years.length && years[j + 1] === years[j] + 1) j++;
+    runs.push(j > i ? `${years[i]}-${years[j]}` : String(years[i]));
+    i = j + 1;
+  }
+  return runs.join(', ');
 }
