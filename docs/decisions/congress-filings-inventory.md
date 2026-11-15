@@ -125,6 +125,8 @@ Only stocks and ETFs become calls. `skipReason` in `src/congress/normalize.ts` d
 
 On the asset table: an asset found there as a stock or an ETF makes the row a call. One found as anything else is skipped (`crypto`, else `other_asset_type`). One not found makes the row a draft with reason `unresolved_asset` (an `[OT]` or `[RE]` row is skipped instead); the importer creates no assets. A later run reads such a draft's filing again, so the row becomes a call once the asset is added.
 
+A row whose asset was found by its ticker is also checked against the filing's company name: the asset table's ticker rows carry no dates, so a ticker a different company took over since resolves to today's company. When the filing's name and the asset's name share no significant word (src/congress/names.ts), the row becomes an `asset_name_mismatch` draft for a person to decide. An asset found by name is not checked.
+
 Known losses of this table:
 - An ETF filed as `[OT]` (20017260) or a listed REIT filed as `[RE]` becomes a call only when the asset table knows it; unlike an `[ST]` row it is skipped, not drafted, when the table does not. The import summary counts those under `other_asset_type`.
 - A layout A bond has no code and no ticker, so it becomes an `unresolved_asset` draft, not a `bond` skip (two rows in 20005825); one whose name says CALL (`CALL MAKE WHOLE`) becomes an `unclear_option` draft.

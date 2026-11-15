@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { connection } from 'next/server';
 import admin from '@/admin/admin.module.css';
 import { getDraftDetail } from '@/admin/queries';
+import { reasonLabel } from '@/admin/reasons';
 import { ReviewForm } from '@/admin/ReviewForm';
 import { valuesOf } from '@/admin/review-form';
 import { requireAdmin } from '@/admin/session';
@@ -32,7 +33,7 @@ export default async function ReviewDraft({ params }: PageProps<'/admin/review/[
         Status: {draft.status}
         {draft.sampled ? ' · sampled for the spot-check' : ''}
         {draft.confidence ? ` · ${draft.confidence} confidence` : ''}
-        {draft.reason ? ` · ${draft.reason.replaceAll('_', ' ')}` : ''}
+        {draft.reason ? ` · ${reasonLabel(draft.reason)}` : ''}
       </p>
 
       <div className={admin.columns}>

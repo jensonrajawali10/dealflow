@@ -147,7 +147,7 @@ describe('toNewCall', () => {
     // a bond that can be called goes to review too, rather than risk a wrong trade
     expect(await uncoded('Sample Corp 5% 2030 CALL MAKE WHOLE', { ticker: null })).toMatchObject({ draft: { reason: 'unclear_option' } });
     // the word must stand alone, and a row with a code is read by its code
-    expect(await uncoded('Callaway Computer (AAPL)')).toMatchObject({ call: { assetId: assets.aapl, direction: 'bullish' } });
+    expect(await uncoded('Apple Callaway Computer (AAPL)')).toMatchObject({ call: { assetId: assets.aapl, direction: 'bullish' } });
     expect(await uncoded('Apple Inc (AAPL)')).toMatchObject({ call: { assetId: assets.aapl, direction: 'bullish' } });
     expect(await toNewCall(row({ assetName: 'Apple Inc Call (AAPL)' }), member, filing, db)).toMatchObject({ call: { direction: 'bullish' } });
   });
@@ -254,5 +254,52 @@ describe('skipReason', () => {
     expect(skipReason(row({ assetTypeCode: 'OT' }))).toBeNull(); // the asset table decides
     expect(skipReason(row({ assetTypeCode: 'RE' }))).toBeNull();
     expect(skipReason(optionRow('sale', { side: 'put', action: 'sell' }))).toBe('option_written');
+  });
+});
+
+describe('toNewCall: the company name must match the ticker', () => {
+  const traded = (assetName: string, ticker: string | null, over: Partial<RawTrade> = {}) =>
+    row({ assetName, ticker, rowText: `${assetName} [ST] P 05/14/2024 06/03/2024 $1,001 - $15,000`, ...over });
+
+  it('the same company with Inc./Corp. noise still becomes a call', async () => {
+    const { db, member, assets } = await setup();
+    expect(await toNewCall(traded('APPLE INCORPORATED (AAPL)', 'AAPL'), member, filing, db)).toMatchObject({ call: { assetId: assets.aapl } });
+    expect(await toNewCall(traded('Apple Corp. Common Stock (AAPL)', 'AAPL'), member, filing, db)).toMatchObject({ call: { assetId: assets.aapl } });
+  });
+
+  it('a clearly different company goes to review as asset_name_mismatch, with the asset it resolved to', async () => {
+    const { db, member, assets } = await setup();
+    const result = await toNewCall(traded('Sears Holdings Corporation (AAPL)', 'AAPL'), member, filing, db);
+    expect(result).toMatchObject({
+      draft: { reason: 'asset_name_mismatch', confidence: 'low', personId: member.id, assetId: assets.aapl, direction: 'bullish' },
+    });
+    expect('call' in result).toBe(false);
+    if (!('draft' in result)) throw new Error('expected a draft');
+    expect(result.draft.agentNotes).toBe('The filing names "Sears Holdings Corporation (AAPL)"; ticker AAPL now belongs to "Apple Inc.".');
+    await insertDraft(db, result.draft);
+    expect(await db.select().from(call)).toEqual([]);
+  });
+
+  it('AT&T, Coca-Cola and JPMorgan are written many ways and still match', async () => {
+    const { db, member } = await setup();
+    const att = await addAsset(db, 'AT&T Inc.', 'stock', 'T');
+    const ko = await addAsset(db, 'Coca-Cola Co', 'stock', 'KO');
+    const jpm = await addAsset(db, 'JP Morgan Chase & Co', 'stock', 'JPM');
+    expect(await toNewCall(traded('AT&T (T)', 'T'), member, filing, db)).toMatchObject({ call: { assetId: att } });
+    expect(await toNewCall(traded('Coca Cola (KO)', 'KO'), member, filing, db)).toMatchObject({ call: { assetId: ko } });
+    expect(await toNewCall(traded('JPMorgan (JPM)', 'JPM'), member, filing, db)).toMatchObject({ call: { assetId: jpm } });
+  });
+
+  it('a name with only noise words is not flagged', async () => {
+    const { db, member, assets } = await setup();
+    expect(await toNewCall(traded('The Company Inc. (AAPL)', 'AAPL'), member, filing, db)).toMatchObject({ call: { assetId: assets.aapl } });
+  });
+
+  it('an asset resolved by name is not checked', async () => {
+    const { db, member } = await setup();
+    const byName = await addAsset(db, 'Zenith Widgets Ltd', 'stock'); // no ticker row: found by its exact name only
+    expect(await toNewCall(traded('Zenith Widgets Ltd', null), member, filing, db)).toMatchObject({ call: { assetId: byName } });
+    // the ticker is unknown, the name is the asset's: still a call, however unlike the ticker's company
+    expect(await toNewCall(traded('Zenith Widgets Ltd', 'ZZZZ'), member, filing, db)).toMatchObject({ call: { assetId: byName } });
   });
 });

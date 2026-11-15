@@ -7,6 +7,7 @@ import type { Db } from '../db/client';
 import type { person } from '../db/schema';
 import { tradeMadeAt } from '../scoring/threads';
 import { CONGRESS_FROM } from './members';
+import { namesMatch } from './names';
 import type { RawTrade } from './types';
 
 type Person = typeof person.$inferSelect;
@@ -77,14 +78,14 @@ export function skipReason(t: RawTrade): string | null {
  * stock or an ETF is skipped (`crypto`, else `other_asset_type`); so is an [OT] or [RE] row whose asset the table
  * does not know, which is not worth a person's look. Otherwise: the asset, or null when the table has none.
  */
-export async function resolveRow(t: RawTrade, db: Db): Promise<{ skip: string } | { asset: Asset | null }> {
+export async function resolveRow(t: RawTrade, db: Db): Promise<{ skip: string } | { asset: Asset | null; byTicker: boolean }> {
   const skip = skipReason(t);
   if (skip) return { skip };
-  const asset = await findAsset(t, db);
+  const { asset, byTicker } = await findAsset(t, db);
   const tradable = asset !== null && (asset.type === 'stock' || asset.type === 'etf');
-  if (t.assetTypeCode !== null && UNDECIDED_CODES.has(t.assetTypeCode)) return tradable ? { asset } : { skip: 'other_asset_type' };
+  if (t.assetTypeCode !== null && UNDECIDED_CODES.has(t.assetTypeCode)) return tradable ? { asset, byTicker } : { skip: 'other_asset_type' };
   if (asset && !tradable) return { skip: asset.type === 'crypto' ? 'crypto' : 'other_asset_type' };
-  return { asset };
+  return { asset, byTicker };
 }
 
 /**
@@ -112,6 +113,8 @@ export function asDraft(
  *   `unclear_option` (an option row that names no single side, or a row with no asset type code whose name says
  *   PUT or CALL: never read as a stock trade), `unresolved_asset`
  *   (neither the ticker on the trade date nor the name is in the asset table; no asset is created here),
+ *   `asset_name_mismatch` (the asset was found by ticker, but the filing's company name shares no significant word
+ *   with the asset's name: the ticker may belong to another company now; a name match is never checked),
  *   `bad_date` (traded after the filing date), `long_excerpt` (the row is more than two sentences; it is kept
  *   whole, not cut).
  * - Else the call: a purchase or a bought call option is bullish, a sale, partial sale or bought put bearish
@@ -121,7 +124,7 @@ export function asDraft(
 export async function toNewCall(t: RawTrade, member: Person | null, filing: Filing, db: Db): Promise<Normalized> {
   const resolved = await resolveRow(t, db);
   if ('skip' in resolved) return resolved;
-  const { asset } = resolved;
+  const { asset, byTicker } = resolved;
   const unclearOption = t.assetTypeCode === 'OP' ? t.option === null : t.assetTypeCode === null && OPTION_WORD.test(t.assetName);
 
   const fields = {
@@ -146,6 +149,11 @@ export async function toNewCall(t: RawTrade, member: Person | null, filing: Fili
   if (!member) return { draft: asDraft(fields, 'unmatched_member') };
   if (unclearOption) return { draft: asDraft(fields, 'unclear_option') };
   if (!asset) return { draft: asDraft(fields, 'unresolved_asset') };
+  // asset_ticker rows carry no dates, so a ticker a different company took over since resolves to today's company.
+  if (byTicker && !namesMatch(t.assetName, asset.name)) {
+    const note = `The filing names "${t.assetName}"; ticker ${t.ticker} now belongs to "${asset.name}".`;
+    return { draft: asDraft(fields, 'asset_name_mismatch', note) };
+  }
   if (t.tradeDate > filing.filedOn) return { draft: asDraft(fields, 'bad_date') };
   if (countSentences(t.rowText) > MAX_EXCERPT_SENTENCES) return { draft: asDraft(fields, 'long_excerpt') };
   return { call: { ...fields, personId: member.id, assetId: asset.id } };
@@ -161,10 +169,12 @@ function directionOf(t: RawTrade): Direction {
  * The asset a row names: by its ticker on the trade date, else by its name, else by its name without the
  * parenthesized group that ends it ("... Series D (SCHW$D)": a preferred-share symbol is no ticker).
  */
-async function findAsset(t: RawTrade, db: Db): Promise<Asset | null> {
+async function findAsset(t: RawTrade, db: Db): Promise<{ asset: Asset | null; byTicker: boolean }> {
   const on = t.tradeDate;
-  const found = await resolveAsset(db, { ticker: t.ticker ?? undefined, name: t.assetName, on });
-  if (found) return found;
+  const byTicker = t.ticker ? await resolveAsset(db, { ticker: t.ticker, on }) : null;
+  if (byTicker) return { asset: byTicker, byTicker: true };
+  const found = await resolveAsset(db, { name: t.assetName, on });
+  if (found) return { asset: found, byTicker: false };
   const bare = t.assetName.replace(/\s*\([^()]*\)$/, '');
-  return bare !== t.assetName && bare !== '' ? resolveAsset(db, { name: bare, on }) : null;
+  return { asset: bare !== t.assetName && bare !== '' ? await resolveAsset(db, { name: bare, on }) : null, byTicker: false };
 }

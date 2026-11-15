@@ -686,7 +686,7 @@ it('a listed filing whose PDF is gone → one unparsed_filing draft with reason 
 });
 
 async function addStock(db: Db, ticker: string, type: 'stock' | 'crypto' = 'stock') {
-  const [row] = await db.insert(asset).values({ ticker, name: `${ticker} Holdings`, type }).returning();
+  const [row] = await db.insert(asset).values({ ticker, name: `Nowhere ${ticker} Inc.`, type }).returning();
   await db.insert(assetTicker).values({ assetId: row.id, ticker });
   return row.id;
 }

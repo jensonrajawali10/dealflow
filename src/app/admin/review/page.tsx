@@ -3,6 +3,7 @@ import { connection } from 'next/server';
 import admin from '@/admin/admin.module.css';
 import { AdminHeader } from '@/admin/AdminHeader';
 import { getOverview, listWaiting, type QueueRow } from '@/admin/queries';
+import { reasonLabel } from '@/admin/reasons';
 import { requireAdmin } from '@/admin/session';
 import { siteDb } from '@/site/db';
 import styles from '@/site/site.module.css';
@@ -89,7 +90,7 @@ export default async function ReviewQueue({ searchParams }: PageProps<'/admin/re
                     {' '}
                     · {d.sampled ? 'sampled' : 'not sampled'}
                     {d.confidence ? ` · ${d.confidence} confidence` : ''}
-                    {d.reason ? ` · ${d.reason.replaceAll('_', ' ')}` : ''}
+                    {d.reason ? ` · ${reasonLabel(d.reason)}` : ''}
                   </span>
                 </li>
               ))}
