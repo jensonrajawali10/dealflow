@@ -62,7 +62,7 @@ Running it again changes nothing (existing jobs are left as they are).
 
 ### 2. Run the backfill once a day
 
-Each run reads pages until the day's allowance is spent, saves where it stopped, and the next run carries on. One run a day is enough; running twice in a day just stops early.
+This is the first step that uses the model, so it uses up the free daily allowance and needs the key from "Before you start". Each run reads pages until the day's allowance is spent, saves where it stopped, and the next run carries on. One run a day is enough; running twice in a day just stops early.
 
 ```bash
 npm run job:backfill

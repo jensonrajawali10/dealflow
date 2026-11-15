@@ -1,6 +1,7 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import type { Db } from '../../src/db/client';
 import { call, person } from '../../src/db/schema';
-import { coverageGaps, getCoverage, yearRanges } from '../../src/site/queries';
+import { coverageGaps, getCoverage, getCoverageOrNull, yearRanges } from '../../src/site/queries';
 import { createTestDb } from '../helpers/db';
 
 it('getCoverage lists, for each group, the years that have a call (a New York year; a trade by its trade date)', async () => {
@@ -26,4 +27,18 @@ it('coverageGaps and yearRanges work out the years with no call and write runs o
   expect(coverageGaps([], 2012, 2013)).toEqual([2012, 2013]);
   expect(yearRanges([2012, 2013, 2014, 2016, 2018, 2019])).toBe('2012-2014, 2016, 2018-2019');
   expect(yearRanges([])).toBe('');
+});
+
+it('getCoverageOrNull gives the coverage, or null (and logs on the server) when the database fails', async () => {
+  const db = await createTestDb();
+  expect(await getCoverageOrNull(() => db)).toEqual({ tv: [], strategist: [], ceo: [], congress: [] });
+
+  const broken = { select: () => { throw new Error('connection refused'); } } as unknown as Db;
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  expect(await getCoverageOrNull(() => broken)).toBeNull();
+  expect(log).toHaveBeenCalledOnce();
+  expect(String(log.mock.calls[0])).toContain('connection refused');
+  expect(await getCoverageOrNull(() => { throw new Error('DATABASE_URL is not set'); })).toBeNull();
+  expect(log).toHaveBeenCalledTimes(2);
+  log.mockRestore();
 });

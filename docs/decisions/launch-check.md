@@ -16,7 +16,7 @@ To also run the whole test suite (takes a few minutes), add the flag:
 npm run launch-check -- --with-tests
 ```
 
-It only reads. It changes nothing, calls no outside service and spends nothing. It prints one line per check, then a total, and finishes with "failed" (exit code 1) if any line says FAIL, otherwise "fine" (exit code 0).
+It only reads. It changes nothing, calls no outside service and spends nothing. It prints one line per check, then a total, and ends with a counts line such as `1 PASS, 5 NOTE, 8 FAIL`. The command's exit code is 1 if any line says FAIL and 0 otherwise. Nothing else tells you it "failed": read the counts line.
 
 What the three words mean:
 
@@ -35,7 +35,7 @@ What the three words mean:
 | Waiting for a person | Drafts waiting for review, open flags from visitors, and CEO claims past their deadline that nobody has marked true or false | Never. It is a NOTE with the three counts, or PASS when all three are zero |
 | Collectors | The collection jobs counted by status, and why a paused job stopped | Never. It is always a NOTE, because the backfill is expected to be in progress |
 | People list | Everyone in `config/people.yaml` is in the database, and nobody is in the database who is not in the file (members of Congress are not in the file and are left out) | The two differ. Run `npm run job:sync-people` |
-| Scoring cases | Each hand-worked scoring example in `tests/fixtures/scoring-cases.yaml` has the initials of the person who re-derived it by hand | Some have nobody's initials. It gives how many |
+| Scoring cases | At least ten of the hand-worked scoring examples in `tests/fixtures/scoring-cases.yaml` have the initials of the person who re-derived them by hand (ideally all of them) | Fewer than ten have initials. It gives how many do |
 | Admin login | `ADMIN_PASSWORD` and `SESSION_SECRET` (at least 32 characters) are both set. It never prints them | Either is missing, or the secret is too short |
 | Model key | Only whether `MODEL_API_KEY` is set. It never prints it | Never. It is always a NOTE |
 | Tests | With `--with-tests`: runs `npx vitest run` and reports pass or fail | The tests fail. Without the flag it is a NOTE saying "not run" |
@@ -62,7 +62,7 @@ FAIL  Prices: no prices are loaded: run the price job (npm run job:load-prices)
 NOTE  Waiting for a person: 3 drafts waiting for review, 0 open flags, 0 claims past their deadline without a resolution
 NOTE  Collectors: no jobs yet
 FAIL  People list: in config/people.yaml but not in the database: adam-parker, andy-jassy, art-cashin, barry-bannister, barry-knapp and 84 more: run the people sync (npm run job:sync-people)
-FAIL  Scoring cases: 56 of 56 cases have nobody’s name in checked_by
+FAIL  Scoring cases: only 0 of 56 cases were checked by a person; at least 10 needed
 FAIL  Admin login: ADMIN_PASSWORD and SESSION_SECRET (at least 32 characters) must both be set; until then the admin area is closed
 NOTE  Model key: MODEL_API_KEY is not set
 NOTE  Tests: not run; use --with-tests
@@ -73,7 +73,7 @@ The command finished with exit code 1, as it should with FAIL lines. The test su
 
 Two lines to know about:
 
-- **Scoring cases** counts all 56 hand-worked cases, not only the ten that carry the founder's initials in the build notes. Every case has an empty `checked_by` today. You (or whoever re-derives them) write initials in that field, in `tests/fixtures/scoring-cases.yaml`, one case at a time.
+- **Scoring cases** asks for at least ten of the 56 hand-worked cases to carry initials (ideally all of them). Every case has an empty `checked_by` today. You (or whoever re-derives them) write initials in that field, in `tests/fixtures/scoring-cases.yaml`, one case at a time.
 - **People list** needed a command that did not exist before: `npm run job:sync-people` was added together with this check. Run it once after you approve the people list, against the database you want to launch with.
 
 ## What the script cannot check: your list before launch
@@ -84,10 +84,10 @@ Tick each when done. None of these is a code fix I can finish for you; each need
 
 - [ ] **The people list is approved.** Read `docs/decisions/people-list.md`, fix or approve every entry, then run `npm run job:sync-people`. Nothing in the code stops collection if the list is unapproved; only the missing model key does. Do not add `MODEL_API_KEY` or push the workflows before you approve.
 - [ ] **Spot-check 20 Congress trades.** The table is in `docs/decisions/congress-backfill-report.md`: open each filing link, find the row and compare the date, ticker, direction and owner. All 20 should match.
-- [ ] **Hand-check the scoring examples.** For each case in `tests/fixtures/scoring-cases.yaml`, re-derive the answer and write your initials in `checked_by`. The launch check's "Scoring cases" line then turns PASS.
+- [ ] **Hand-check the scoring examples.** Take at least ten cases (ideally all) in `tests/fixtures/scoring-cases.yaml`, re-derive each answer by hand and write your initials in its `checked_by`. Once ten have initials, the launch check's "Scoring cases" line turns PASS.
 - [ ] **Legal advice on reading sites that opt out of AI agents.** The collector skips any site whose `robots.txt` says no to AI agents (`respectAiOptOut` in `config/sources.ts`). Turning that off is your call, after advice. Note that the big TV outlets opt out, and TV captions from the news archive stop in October 2024, so coverage after that date depends on sources not found yet.
 - [ ] **Whether scanned Congress filings may go to the free model tier.** Those filings contain names and sometimes home addresses, and the free Google tier may use what it receives to improve its products and let people read it. The alternative is reading them on your own laptop (PaddleOCR; see `.superpowers/sdd/scanned-pdf-facts.md`). Until you decide, do not run the `congress_scanned` jobs.
-- [ ] **The Senate filings.** Parked: the Senate site refuses requests from this network, its agreement allows news use only, and it drops a senator six years after leaving office. It needs a US network (GitHub's servers, untested) and a decision from you. The branch `senate` is not merged.
+- [ ] **The Senate filings.** Parked: the Senate site refuses requests from this network, its agreement allows news use only, and it drops a senator six years after leaving office. It needs a US network (GitHub's servers, untested) and a decision from you. The branch `senate` is not merged. Two more limits: the Internet Archive's "Save Page Now" cannot archive Senate pages, and the change-log reasons do not say which chamber a filing came from.
 - [ ] **The design direction** chosen in the separate design chat, applied to the site.
 - [ ] **A contact email for the SEC.** The SEC asks automated readers to identify themselves with a contact email. You supply it.
 - [ ] **How to pay for the link-check workflow.** Checking every source link daily can use far more than the 2,000 free GitHub Actions minutes a month on a private repo. Choose: make the repo public, check weekly, or check fewer links.
@@ -100,7 +100,7 @@ Tick each when done. None of these is a code fix I can finish for you; each need
 
 ### The first real runs (nothing below has ever run on the real services)
 
-- [ ] **First migration on real Postgres.** Migrations 0000 to 0012 have only run on the in-memory test database. Run `npm run db:migrate` against the Supabase database and read the result. One migration (0011) adds unique indexes that would fail if a real database already held duplicate threads, so run migrations before any data goes in.
+- [ ] **First migration on real Postgres.** Migrations 0000 to 0014 have only run on the in-memory test database, and migration 0003 was reordered by hand, so it is the one most worth reading the result of. Run `npm run db:migrate` against the Supabase database and read the result. One migration (0011) adds unique indexes that would fail if a real database already held duplicate threads, so run migrations before any data goes in.
 - [ ] **The "one collector at a time" lock on the real database.** It needs the Supabase session pooler connection string (not the transaction pooler). Test it once with a small script on the real database before the first scheduled backfill.
 - [ ] **The price provider.** Subscribe to the price service, set the key, run one real price load and check: symbols for stocks like Berkshire B, indexes, crypto and delisted names; and that a missing adjusted price does not silently fall back to the plain price.
 - [ ] **The first scoring run in GitHub.** Run "Nightly scoring" by hand once; its log must say `Scored N calls`. (The script that starts it has only been proven on Windows.)

@@ -472,6 +472,16 @@ export async function getCoverage(db: Db): Promise<Record<Group, number[]>> {
   return years;
 }
 
+/** getCoverage for a page: a database fault is logged on the server and gives null, so the rest of the page still renders. */
+export async function getCoverageOrNull(openDb: () => Db): Promise<Record<Group, number[]> | null> {
+  try {
+    return await getCoverage(openDb()); // opening the database can fail too (no DATABASE_URL)
+  } catch (err) {
+    console.error('getCoverage failed; the coverage section is left out:', err);
+    return null;
+  }
+}
+
 /** The years from `from` to `to` (both included) that are not in `years`. */
 export function coverageGaps(years: number[], from: number, to: number): number[] {
   const have = new Set(years);

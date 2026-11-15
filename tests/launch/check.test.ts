@@ -198,6 +198,15 @@ describe('launchCheck', () => {
     expect(l.detail).toBe('4 jobs: 1 queued, 1 capped, 2 published; strategist 2024 is paused: the model provider said slow down');
   });
 
+  it('collectors: lists a note only for a capped or blocked job, not a published one with a leftover note', async () => {
+    const db = await createTestDb();
+    await db.insert(job).values([
+      { feed: 'tv', year: 2024, status: 'published', cursor: { note: 'an old pause' } },
+      { feed: 'ceo', year: 2024, status: 'blocked_total_cap', cursor: { note: 'allowance spent' } },
+    ]);
+    expect(line(await run(db), 'Collectors').detail).toBe('2 jobs: 1 blocked_total_cap, 1 published; ceo 2024 is paused: allowance spent');
+  });
+
   it('people list: passes when config and table match, fails when either has someone the other lacks', async () => {
     const db = await createTestDb();
     expect(line(await run(db), 'People list').level).toBe('FAIL');
@@ -217,12 +226,32 @@ describe('launchCheck', () => {
     expect(l.detail).toBe('in config/people.yaml but not in the database: bob: run the people sync (npm run job:sync-people)');
   });
 
-  it('scoring cases: passes when every case has a name, fails with the count of those without', async () => {
+  it('scoring cases: needs at least ten checked cases (or all of them when there are fewer)', async () => {
     const db = await createTestDb();
-    expect(line(await run(db), 'Scoring cases')).toEqual({ name: 'Scoring cases', level: 'PASS', detail: 'all 2 cases were checked by a person' });
-    const open = scratch(['ann'], ['JR', '', undefined, '  ']);
-    const l = line(await run(db, { fixturePath: open.fixturePath }), 'Scoring cases');
-    expect(l).toEqual({ name: 'Scoring cases', level: 'FAIL', detail: '3 of 4 cases have nobody’s name in checked_by' });
+    const cases = (checked: number, total: number) =>
+      scratch(['ann'], Array.from({ length: total }, (_, i) => (i < checked ? 'JR' : i % 2 ? '' : undefined)));
+    const check = async (checked: number, total: number) =>
+      line(await run(db, { fixturePath: cases(checked, total).fixturePath }), 'Scoring cases');
+    expect(await check(3, 56)).toEqual({ name: 'Scoring cases', level: 'FAIL', detail: 'only 3 of 56 cases were checked by a person; at least 10 needed' });
+    expect(await check(9, 56)).toMatchObject({ level: 'FAIL' });
+    expect(await check(10, 56)).toEqual({ name: 'Scoring cases', level: 'PASS', detail: '10 of 56 cases were checked by a person (at least 10 needed)' });
+    expect(await check(12, 56)).toEqual({ name: 'Scoring cases', level: 'PASS', detail: '12 of 56 cases were checked by a person (at least 10 needed)' });
+    // A short fixture needs all of its cases checked.
+    expect(await check(2, 2)).toEqual({ name: 'Scoring cases', level: 'PASS', detail: '2 of 2 cases were checked by a person (at least 2 needed)' });
+    expect(await check(1, 2)).toMatchObject({ level: 'FAIL' });
+    // Blank names do not count.
+    const blank = scratch(['ann'], ['  ']);
+    expect(line(await run(db, { fixturePath: blank.fixturePath }), 'Scoring cases').level).toBe('FAIL');
+  });
+
+  it('scoring cases: an empty fixture is a FAIL of its own', async () => {
+    const db = await createTestDb();
+    const empty = scratch(['ann'], []);
+    expect(line(await run(db, { fixturePath: empty.fixturePath }), 'Scoring cases')).toEqual({
+      name: 'Scoring cases',
+      level: 'FAIL',
+      detail: 'the scoring fixture has no cases',
+    });
   });
 
   it('admin login: passes when both settings are set, fails otherwise, never shows a value', async () => {

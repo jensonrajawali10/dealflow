@@ -119,7 +119,7 @@ async function checkCollectors(db: Db): Promise<CheckLine[]> {
     return n > 0 ? [`${n} ${s}`] : [];
   });
   const paused = jobs
-    .filter((j) => j.note !== null)
+    .filter((j) => j.note !== null && (j.status === 'capped' || j.status === 'blocked_total_cap'))
     .map((j) => `${j.feed} ${j.year ?? j.day} is paused: ${j.note}`);
   return [line('Collectors', 'NOTE', [`${count(jobs.length, 'job')}: ${byStatus.join(', ')}`, ...paused].join('; '))];
 }
@@ -141,12 +141,17 @@ async function checkPeople(db: Db, path: string | undefined): Promise<CheckLine[
   return [line('People list', 'FAIL', `${parts.join('; ')}: run the people sync (npm run job:sync-people)`)];
 }
 
-/** Every scoring fixture case has the name of the person who re-derived it by hand. */
+/** The plan asks the owner to re-derive ten of the scoring cases by hand (a fixture with fewer needs all of them). */
+const MIN_CHECKED_CASES = 10;
+
+/** At least ten scoring fixture cases carry the name of the person who re-derived them by hand. */
 async function checkFixtureCases(path: string): Promise<CheckLine[]> {
   const cases = (parse(readFileSync(path, 'utf8')) as { cases?: { checked_by?: unknown }[] }).cases ?? [];
-  const unchecked = cases.filter((c) => typeof c.checked_by !== 'string' || c.checked_by.trim() === '').length;
-  if (unchecked === 0) return [line('Scoring cases', 'PASS', `all ${cases.length} cases were checked by a person`)];
-  return [line('Scoring cases', 'FAIL', `${unchecked} of ${cases.length} cases have nobody’s name in checked_by`)];
+  if (cases.length === 0) return [line('Scoring cases', 'FAIL', 'the scoring fixture has no cases')];
+  const checked = cases.filter((c) => typeof c.checked_by === 'string' && c.checked_by.trim() !== '').length;
+  const needed = Math.min(MIN_CHECKED_CASES, cases.length);
+  if (checked >= needed) return [line('Scoring cases', 'PASS', `${checked} of ${cases.length} cases were checked by a person (at least ${needed} needed)`)];
+  return [line('Scoring cases', 'FAIL', `only ${checked} of ${cases.length} cases were checked by a person; at least ${needed} needed`)];
 }
 
 /** The admin area is open: its password and session secret are set. The values are never printed. */
