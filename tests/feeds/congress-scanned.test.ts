@@ -196,14 +196,13 @@ it('counts invalid rows and impossible or future dates instead of storing them, 
     row({ notified_date: '2014-13-01' }),
     row({ trade_date: '2030-01-01' }),
     noAmount,
-    row({ page: 0 }),
     row({ asset_name: '   ' }),
     row({ owner_code: 'SP' }),
   ]);
   const result = await extractScannedFiling(db, draftId, deps(model));
 
-  expect(result).toMatchObject({ drafts: 1, skipped: { invalid_row: 7 } });
-  expect((await storedRows(db)).map((r) => r.externalId)).toEqual([`house:${DOC}:scan:7`]);
+  expect(result).toMatchObject({ drafts: 1, skipped: { invalid_row: 6 } });
+  expect((await storedRows(db)).map((r) => r.externalId)).toEqual([`house:${DOC}:scan:6`]);
 });
 
 it('gives an unknown owner code no owner and flags the row as hard to read', async () => {
@@ -261,14 +260,24 @@ async function expectUntouched(db: Db, draftId: number) {
   expect(await db.select().from(call)).toHaveLength(0);
 }
 
-it('stores nothing when the budget runs out between two requests', async () => {
+it('makes no request for a filing that needs more requests than the budget has left', async () => {
   const { db, draftId } = await setup();
   const budget = new RequestBudget(1, 0);
   const { model, sent } = scripted([row()]);
   const result = await extractScannedFiling(db, draftId, deps(model, { render: pagesOf(9), budget }));
-  expect(result).toMatchObject({ drafts: 0, requests: 1, stopped: 'budget' });
-  expect(sent).toHaveLength(1);
+  // 3 requests are needed and 1 is left: the filing is not started
+  expect(result).toMatchObject({ drafts: 0, requests: 0, stopped: 'budget' });
+  expect(sent).toHaveLength(0);
+  expect(budget.used).toBe(0);
   await expectUntouched(db, draftId);
+});
+
+it('starts a filing when the budget has exactly the requests it needs', async () => {
+  const { db, draftId } = await setup();
+  const { model, sent } = scripted([row()]);
+  const result = await extractScannedFiling(db, draftId, deps(model, { render: pagesOf(9), budget: new RequestBudget(3, 0) }));
+  expect(result).toMatchObject({ drafts: 3, requests: 3, stopped: null });
+  expect(sent).toHaveLength(3);
 });
 
 it('makes no request when the budget is already spent', async () => {
@@ -368,16 +377,18 @@ it('reports a missing PDF without touching the draft, and counts an unreadable o
     }),
   );
   expect(gone).toEqual({ drafts: 0, skipped: { pdf_missing: 1 }, requests: 0, stopped: null });
-  const unreadable = await extractScannedFiling(
-    db,
-    draftId,
-    deps(model, {
-      render: async () => {
-        throw new Error('Invalid PDF structure');
-      },
-    }),
-  );
-  expect(unreadable).toEqual({ drafts: 0, skipped: { pdf_unreadable: 1 }, requests: 0, stopped: null });
+  for (const name of ['InvalidPDFException', 'PasswordException']) {
+    const unreadable = await extractScannedFiling(
+      db,
+      draftId,
+      deps(model, {
+        render: async () => {
+          throw Object.assign(new Error('Invalid PDF structure'), { name });
+        },
+      }),
+    );
+    expect(unreadable).toEqual({ drafts: 0, skipped: { pdf_unreadable: 1 }, requests: 0, stopped: null });
+  }
   expect(sent).toHaveLength(0);
   await expectUntouched(db, draftId);
 
@@ -386,4 +397,62 @@ it('reports a missing PDF without touching the draft, and counts an unreadable o
     throw new HttpError('House Clerk is down', 503);
   };
   await expect(extractScannedFiling(db, draftId, deps(model, { fetchPdf: down }))).rejects.toThrow('House Clerk is down');
+});
+
+it('rethrows a rendering fault that is not a broken PDF, so the run fails loudly', async () => {
+  const { db, draftId } = await setup();
+  for (const err of [new Error('Cannot find native binding'), new Error('Invalid wasm file'), Object.assign(new Error('x'), { name: 'UnknownErrorException' })]) {
+    const render = async () => {
+      throw err;
+    };
+    await expect(extractScannedFiling(db, draftId, deps(scripted([row()]).model, { render }))).rejects.toBe(err);
+  }
+  await expectUntouched(db, draftId);
+});
+
+it('adds the skip counts to the published filing notes, reason by reason in a fixed order', async () => {
+  const { db, draftId } = await setup();
+  const { model } = scripted([
+    row({ kind: 'E' }),
+    row({ asset_name: 'Sample Corp 3.5% Note 2030', ticker: '', asset_type_code: 'CS' }),
+    row({ kind: 'X' }),
+    row({ asset_name: 'Sample Corp 4% Note 2031', ticker: '', asset_type_code: 'CS' }),
+    row(),
+  ]);
+  await extractScannedFiling(db, draftId, deps(model));
+  expect((await filingDraft(db, draftId)).agentNotes).toBe(
+    'Listed filer: Sample, Dana (CA12), filing year 2014.\nRows drafted by the scanned-filing reader: 1. Rows skipped: bond 2, exchange 1, invalid_row 1.',
+  );
+});
+
+it("clamps a row's page to the pages of the chunk it came from", async () => {
+  const { db, draftId } = await setup();
+  // chunk 1 covers pages 1-4, chunk 2 pages 5-8, chunk 3 page 9
+  const { model } = scripted(
+    [row({ page: 3 }), row({ page: 7 }), row({ page: 0 })],
+    [row({ page: 6 }), row({ page: 2 }), row({ page: 40 })],
+    [row({ page: 9 }), row({ page: 12 })],
+  );
+  await extractScannedFiling(db, draftId, deps(model, { render: pagesOf(9) }));
+  const pages = (await storedRows(db)).map((r) => /Page (\d+)\./.exec(r.agentNotes ?? '')?.[1]);
+  expect(pages).toEqual(['3', '1', '1', '6', '5', '5', '9', '9']);
+});
+
+it('renders at most 20 pages by default, and leaves a longer filing pending for a person without any request', async () => {
+  const { db, draftId } = await setup();
+  const { model, sent } = scripted([row()]);
+  let asked: unknown;
+  const render = async (_pdf: Uint8Array, opts?: { maxPages?: number }) => {
+    asked = opts?.maxPages;
+    return { pages: Array.from({ length: 20 }, (_, i) => `data:image/png;base64,PAGE${i + 1}`), totalPages: 21 };
+  };
+  const result = await extractScannedFiling(db, draftId, deps(model, { render }));
+  expect(asked).toBe(20);
+  expect(result).toEqual({ drafts: 0, skipped: { too_long: 1 }, requests: 0, stopped: null });
+  expect(sent).toHaveLength(0);
+  await expectUntouched(db, draftId);
+
+  // a filing of exactly 20 pages is read
+  const ok = await extractScannedFiling(db, draftId, deps(scripted([row()]).model, { render: pagesOf(20) }));
+  expect(ok).toMatchObject({ drafts: 5, requests: 5 });
 });

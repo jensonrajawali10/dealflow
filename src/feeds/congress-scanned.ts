@@ -114,8 +114,10 @@ function isRealDay(s: string): boolean {
  *
  * The draft must be of kind `unparsed_filing`, status `pending` and reason `scanned`; anything else throws. The PDF
  * is downloaded from the draft's source URL, drawn as page images (src/agents/pdf-images.ts) and sent in chunks of
- * `scannedPagesPerRequest` pages, one request per chunk, each counted on the budget. The budget, a rate limit and
- * any other model failure stop the filing with nothing stored (reruns start over), and a refused key throws.
+ * `scannedPagesPerRequest` pages, one request per chunk, each counted on the budget. A filing of more than
+ * `scannedMaxPages` pages is left pending for a person (`skipped.too_long`), and one that needs more requests than
+ * the budget has left is not started (`stopped: 'budget'`). A rate limit and any other model failure stop the filing
+ * with nothing stored (reruns start over), and a refused key throws.
  *
  * Each row the model returns is checked against ROW_SCHEMA and the calendar (an invalid one is counted in
  * `skipped.invalid_row`), mapped to a RawTrade and run through toNewCall. A skip is counted by reason. Everything
@@ -125,7 +127,9 @@ function isRealDay(s: string): boolean {
  *
  * All row drafts and the `unparsed_filing` draft turning `published` are one transaction. A filing with no valid
  * row at all stays pending (`skipped.no_rows`) for a person to look at. A PDF the Clerk no longer has
- * (`skipped.pdf_missing`) or one that can't be drawn (`skipped.pdf_unreadable`) leaves the draft as it is.
+ * (`skipped.pdf_missing`) or one that is broken or password-locked (`skipped.pdf_unreadable`) leaves the draft as
+ * it is; any other rendering error is an environment fault and is rethrown. The skip counts are added to the
+ * published filing draft's notes. The model's page number is clamped to the pages of its chunk.
  */
 export async function extractScannedFiling(db: Db, draftId: number, deps: ScannedDeps): Promise<ScannedResult> {
   const filingDraft = await loadFilingDraft(db, draftId);
@@ -150,17 +154,27 @@ export async function extractScannedFiling(db: Db, draftId: number, deps: Scanne
   }
   let images: { pages: string[]; totalPages: number };
   try {
-    images = await (deps.render ?? renderPdfPages)(pdf);
-  } catch {
-    skip('pdf_unreadable');
+    images = await (deps.render ?? renderPdfPages)(pdf, { maxPages: MODELS.scannedMaxPages });
+  } catch (err) {
+    // Only a broken or locked PDF is the file's fault; anything else (a missing native module or WASM file, no
+    // memory) is the environment's, and must stop the run rather than be counted as a bad filing.
+    if (err instanceof Error && (err.name === 'InvalidPDFException' || err.name === 'PasswordException')) {
+      skip('pdf_unreadable');
+      return result;
+    }
+    throw err;
+  }
+  if (images.totalPages > images.pages.length) {
+    skip('too_long'); // a person reads long filings
     return result;
   }
 
-  // One request per chunk of pages; nothing is stored until every chunk has answered.
+  // One request per chunk of pages; nothing is stored until every chunk has answered. A filing is all or nothing,
+  // so one the budget cannot finish is not started.
   const perRequest = MODELS.scannedPagesPerRequest;
-  const raw: unknown[] = [];
+  if (Math.ceil(images.pages.length / perRequest) > deps.budget.remaining) return { ...result, stopped: 'budget' };
+  const raw: { item: unknown; firstPage: number; lastPage: number }[] = [];
   for (let first = 0; first < images.pages.length; first += perRequest) {
-    if (deps.budget.exhausted) return { ...result, stopped: 'budget' };
     const chunk = images.pages.slice(first, first + perRequest);
     let answer: Awaited<ReturnType<ExtractionModel['extract']>>;
     try {
@@ -183,15 +197,20 @@ export async function extractScannedFiling(db: Db, draftId: number, deps: Scanne
     result.requests++;
     const rows = (answer.json as { rows?: unknown } | null)?.rows;
     if (!Array.isArray(rows)) return { ...result, stopped: 'model_error' };
-    raw.push(...rows);
+    for (const item of rows) raw.push({ item, firstPage: first + 1, lastPage: first + chunk.length });
   }
 
-  // Judge every row; a row's position among all the rows read is its row index, valid or not.
+  // Judge every row; a row's position among all the rows read is its row index, valid or not. The model's page
+  // number is only trusted inside the chunk the row came from.
   const validate = z.fromJSONSchema(ROW_SCHEMA as unknown as Parameters<typeof z.fromJSONSchema>[0]);
   const today = (deps.now ?? (() => new Date()))().toISOString().slice(0, 10);
   const rows: { read: ModelRow; trade: RawTrade; unclear: boolean }[] = [];
-  for (const [rowIndex, item] of raw.entries()) {
-    const read = validate.safeParse(item).success ? (item as ModelRow) : null;
+  for (const [rowIndex, { item, firstPage, lastPage }] of raw.entries()) {
+    let read: ModelRow | null = null;
+    if (validate.safeParse(item).success) {
+      const parsed = item as ModelRow;
+      read = { ...parsed, page: parsed.page >= firstPage && parsed.page <= lastPage ? parsed.page : firstPage };
+    }
     const trade = read && toRawTrade(read, rowIndex, today);
     if (!read || !trade) skip('invalid_row');
     else rows.push({ read, trade: trade.trade, unclear: read.unclear || trade.unknownOwner });
@@ -236,7 +255,12 @@ export async function extractScannedFiling(db: Db, draftId: number, deps: Scanne
   const conn: Conn = db;
   await conn.transaction(async (tx) => {
     for (const d of stored) await insertDraft(tx, d);
-    const agentNotes = [filingDraft.agentNotes, `Rows drafted by the scanned-filing reader: ${stored.length}.`].filter(Boolean).join('\n');
+    const skipped = Object.entries(result.skipped)
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(([reason, count]) => `${reason} ${count}`)
+      .join(', ');
+    const note = `Rows drafted by the scanned-filing reader: ${stored.length}.${skipped === '' ? '' : ` Rows skipped: ${skipped}.`}`;
+    const agentNotes = [filingDraft.agentNotes, note].filter(Boolean).join('\n');
     await tx
       .update(draft)
       .set({ status: 'published', agentNotes })
@@ -290,7 +314,7 @@ function userMessage(from: number, to: number, total: number): string {
 function toRawTrade(r: ModelRow, rowIndex: number, today: string): { trade: RawTrade; unknownOwner: boolean } | null {
   const assetName = collapse(r.asset_name);
   const rowText = collapse(r.row_text);
-  if (r.page < 1 || assetName === '' || rowText === '' || collapse(r.amount_range) === '') return null;
+  if (assetName === '' || rowText === '' || collapse(r.amount_range) === '') return null;
   if (!isRealDay(r.trade_date) || r.trade_date > today) return null;
   if (r.notified_date !== '' && !isRealDay(r.notified_date)) return null;
   const owner = OWNERS[collapse(r.owner_code).toLowerCase()];

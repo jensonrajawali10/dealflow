@@ -36,6 +36,11 @@ export class RequestBudget {
     return { input: this.input, output: this.output };
   }
 
+  /** Requests the budget still allows; never below zero. */
+  get remaining(): number {
+    return Math.max(0, this.cap - this.requests);
+  }
+
   get exhausted(): boolean {
     return this.requests >= this.cap;
   }

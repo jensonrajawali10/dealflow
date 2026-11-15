@@ -16,4 +16,5 @@ export const MODELS = {
   backfillMaxMinutes: 300, // a backfill run stops starting new units after this long
   maxPageChars: 40_000, // text sent to the model per page
   scannedPagesPerRequest: 4, // page images of a scanned filing sent in one model request
+  scannedMaxPages: 20, // a scanned filing with more pages than this is left for a person to read; it costs too many requests
 } as const;
