@@ -93,3 +93,8 @@ describe('optionsWith', () => {
     expect(optionsWith(['a', 'b'], 'legacy')).toEqual(['a', 'b', 'legacy']);
   });
 });
+
+it('reads the CRLF line breaks a browser sends for a textarea as the LF the text is stored with', () => {
+  const parsed = parsePatch(blankForm({ claimText: 'Line one.\r\nLine two.', resolutionTest: 'A\r\nB' }));
+  expect(parsed).toMatchObject({ ok: true, patch: { claimText: 'Line one.\nLine two.', resolutionTest: 'A\nB' } });
+});

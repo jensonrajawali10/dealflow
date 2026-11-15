@@ -4,7 +4,7 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { CallValidationError, updateCall, type CallPatch, type Conn } from '../core/calls';
 import type { Db } from '../db/client';
-import { call, changeLog, flag } from '../db/schema';
+import { call, flag } from '../db/schema';
 import { nyDate } from '../prices/calendar';
 
 /** A decision that was refused; the message says why, in words a reviewer can act on. */
@@ -21,9 +21,9 @@ function required(text: string, what: string): string {
 }
 
 /** updateCall, with its refusals (a field it can't accept) as a message. */
-async function correct(conn: Conn, callId: number, patch: CallPatch, reason: string): Promise<void> {
+async function correct(conn: Conn, callId: number, patch: CallPatch, reason: string): Promise<number> {
   try {
-    await updateCall(conn, callId, patch, reason);
+    return await updateCall(conn, callId, patch, reason);
   } catch (err) {
     if (err instanceof CallValidationError) throw new AdminActionError(err.message);
     throw err;
@@ -89,10 +89,7 @@ export async function upholdFlag(db: Db, flagId: number, patch: CallPatch, reaso
   const conn: Conn = db;
   await conn.transaction(async (tx) => {
     const row = await openFlag(tx, flagId);
-    const logged = async () => (await tx.select({ id: changeLog.id }).from(changeLog).where(eq(changeLog.callId, row.callId))).length;
-    const before = await logged();
-    await correct(tx, row.callId, patch, why);
-    if ((await logged()) === before) throw new AdminActionError('That changes nothing. Upholding a flag means correcting something on the call.');
+    if ((await correct(tx, row.callId, patch, why)) === 0) throw new AdminActionError('That changes nothing. Upholding a flag means correcting something on the call.');
     await closeFlag(tx, flagId, 'upheld', why);
   });
 }

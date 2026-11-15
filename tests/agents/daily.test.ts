@@ -253,3 +253,68 @@ it('leaves daily jobs to the daily collectors: runBackfill never picks one up', 
   expect(calls.some((k) => k.includes(`|${YESTERDAY}|${TODAY}`))).toBe(false);
   expect((await db.select().from(job).where(eq(job.id, daily.id)))[0]).toMatchObject({ status: 'queued', costSoFar: 0 });
 });
+
+/** The backfill job reads `x` for real, then the next daily job skips it; returns what the later tests need. */
+async function backfillReadsThenDailySkips() {
+  const db = await setup();
+  const x = clip('x1', YESTERDAY, 'ann anchor');
+  const found = { 'ann-anchor|2026-11-01|2026-11-30': [x] };
+  const [backfill] = await createJobs(db, ['tv'], [2026]);
+  const first = fakeModel();
+  await runBackfill(db, TODAY, deps({ model: first.model, discover: fakeDiscover(found).discover }));
+  expect(first.asked).toEqual([x.url]);
+  const second = fakeModel();
+  await dailyCollect(db, TODAY, deps({ model: second.model, discover: fakeDiscover({ [ANN_NOW]: [x] }).discover }));
+  expect(second.asked).toEqual([]); // skipped: the backfill job read it
+  const [daily] = (await dailyJobs(db)).filter((j) => j.feed === 'tv');
+  expect((await db.select().from(jobPage).where(eq(jobPage.jobId, daily.id))).map((p) => [p.done, p.skipped])).toEqual([[true, true]]);
+  return { db, x, found, backfill, daily };
+}
+
+/** What finalizeJob does to a job sent back: its unreviewed drafts are discarded. */
+const sendBack = async (db: Db, jobId: number) => {
+  await db.update(draft).set({ status: 'discarded' }).where(eq(draft.jobId, jobId));
+  await db.update(job).set({ status: 'returned', mistakes: [] }).where(eq(job.id, jobId));
+};
+const live = (db: Db, jobId: number) => db.select().from(draft).where(and(eq(draft.jobId, jobId), isNotNull(draft.externalId)));
+
+it('a returned backfill job reads a page again when the only other row for it was skipped, and stores it once', async () => {
+  const { db, found, backfill } = await backfillReadsThenDailySkips();
+  await sendBack(db, backfill);
+  const again = fakeModel();
+  await runBackfill(db, TODAY, deps({ model: again.model, discover: fakeDiscover(found).discover }));
+  expect(again.asked).toHaveLength(1);
+  expect(await live(db, backfill)).toHaveLength(1);
+});
+
+it('two returned jobs that both read a page: it is read again by exactly one of them, with no duplicate drafts', async () => {
+  const { db, x, found, backfill, daily } = await backfillReadsThenDailySkips();
+  // Both really read it (as when two jobs ran before either knew of the other).
+  await db.update(jobPage).set({ skipped: false }).where(eq(jobPage.jobId, daily.id));
+  await sendBack(db, backfill);
+  await db.update(job).set({ status: 'returned' }).where(eq(job.id, daily.id));
+
+  const viaDaily = fakeModel();
+  await dailyCollect(db, TODAY, deps({ model: viaDaily.model, discover: fakeDiscover({ [ANN_NOW]: [x] }).discover }));
+  expect(viaDaily.asked).toEqual([]); // starts over first: the backfill job's row counts as read, so it skips
+  const viaBackfill = fakeModel();
+  await runBackfill(db, TODAY, deps({ model: viaBackfill.model, discover: fakeDiscover(found).discover }));
+  expect(viaBackfill.asked).toEqual([x.url]); // starts over second: the daily row is only a skip, so it reads
+  expect(await live(db, backfill)).toHaveLength(1);
+  expect(await live(db, daily.id)).toHaveLength(0);
+});
+
+it('a skipped row never makes a third job skip the page', async () => {
+  const { db, x, backfill } = await backfillReadsThenDailySkips();
+  await db.update(jobPage).set({ done: false }).where(eq(jobPage.jobId, backfill)); // nobody really read it any more
+  await db.update(draft).set({ status: 'discarded', externalId: null }).where(eq(draft.jobId, backfill)); // and its drafts are gone
+  const tomorrow = '2026-11-17';
+  const third = fakeModel();
+  await dailyCollect(db, tomorrow, deps({ model: third.model, discover: fakeDiscover({ [`ann-anchor|${TODAY}|${tomorrow}`]: [x] }).discover, now: () => new Date(`${tomorrow}T15:00:00Z`) }));
+  expect(third.asked).toEqual([x.url]);
+});
+
+it('a job has a year or a day, never both', async () => {
+  const db = await setup();
+  await expect(db.insert(job).values({ feed: 'tv', year: 2026, day: TODAY })).rejects.toThrow();
+});

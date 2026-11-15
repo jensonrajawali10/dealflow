@@ -217,15 +217,16 @@ export async function insertCall(db: Db | Conn, c: NewCall): Promise<number> {
  * place in its thread (a topic is normalized first, see normalizeTopic). When the change touches a claim's place,
  * its deadlineMoved flag or its not-scorable reason, the deadline rule runs on the thread it left and the thread it
  * is in (see applyDeadlineRule). The result is validated like insertCall, so clearing a required field fails;
- * nothing is written on failure.
+ * nothing is written on failure. Returns how many fields it changed (source fields included; 0 for a patch that
+ * changes nothing, which writes nothing), counted under the call-write lock, so a concurrent write can't skew it.
  */
-export async function updateCall(db: Db | Conn, callId: number, patch: CallPatch, reason: string): Promise<void> {
+export async function updateCall(db: Db | Conn, callId: number, patch: CallPatch, reason: string): Promise<number> {
   if (isBlank(reason)) throw new Error('updateCall needs a reason; it is shown in the public change log');
   const { source: newSource, ...fieldPatch } = patch;
   if (newSource === null) throw new Error("source can't be cleared");
   if (newSource) validateSource(newSource);
   const conn: Conn = db;
-  await conn.transaction(async (tx) => {
+  return conn.transaction(async (tx) => {
     await lockCallWrites(tx);
     const [row] = await tx.select().from(call).where(eq(call.id, callId));
     if (!row) throw new Error(`Call ${callId} not found`);
@@ -252,6 +253,7 @@ export async function updateCall(db: Db | Conn, callId: number, patch: CallPatch
     if ((before.type === 'claim' || after.type === 'claim') && changed.some((k) => DEADLINE_RULE_FIELDS.includes(k))) {
       for (const id of new Set([row.threadId, threadId])) if (id !== null) await applyDeadlineRule(tx, id);
     }
+    return changes.length;
   });
 }
 

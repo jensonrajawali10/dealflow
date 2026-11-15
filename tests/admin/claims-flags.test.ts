@@ -2,7 +2,7 @@ import { asc, eq } from 'drizzle-orm';
 import { expect, it } from 'vitest';
 import { AdminActionError, dismissFlag, resolveClaim, upholdFlag } from '../../src/admin/actions';
 import { listOpenClaims, listOpenFlags } from '../../src/admin/queries';
-import { insertCall, type NewCall } from '../../src/core/calls';
+import { insertCall, updateCall, type NewCall } from '../../src/core/calls';
 import { asset, assetTicker, call, changeLog, flag, person } from '../../src/db/schema';
 import { getCallPage, submitFlag } from '../../src/site/queries';
 import { createTestDb } from '../helpers/db';
@@ -182,4 +182,13 @@ it('lists open flags oldest first with the call, the reason and the reporter ema
   expect(rows[0]).toMatchObject({ callId, email: 'b@example.com', reason: 'This direction is wrong.', personName: 'Sam CEO', type: 'stance' });
   expect(rows[0].summary).toContain('bullish');
   expect(rows[0].summary).toContain('Apple');
+});
+
+it('updateCall says how many fields it changed: 0 for a patch that changes nothing', async () => {
+  const { db, stance } = await setup();
+  const id = await stance({ targetValue: 100 });
+  expect(await updateCall(db, id, { direction: 'bullish', targetValue: 100 }, 'Same.')).toBe(0);
+  expect(await updateCall(db, id, { direction: 'bearish' }, 'One.')).toBe(1);
+  expect(await updateCall(db, id, { direction: 'hold', targetValue: 120 }, 'Two.')).toBe(2);
+  expect(await log(db, id)).toHaveLength(3);
 });

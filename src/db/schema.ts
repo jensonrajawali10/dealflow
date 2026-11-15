@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   boolean,
+  check,
   date,
   doublePrecision,
   index,
@@ -231,6 +232,7 @@ export const job = pgTable(
   (t) => [
     uniqueIndex('job_feed_year_uq').on(t.feed, t.year).where(sql`${t.year} is not null`),
     uniqueIndex('job_feed_day_uq').on(t.feed, t.day).where(sql`${t.day} is not null`),
+    check('job_year_or_day', sql`${t.year} is null or ${t.day} is null`),
   ],
 );
 
@@ -253,8 +255,11 @@ export const jobPage = pgTable(
     title: text('title'),
     outlet: text('outlet'),
     done: boolean('done').notNull().default(false),
+    // Done without being read: another job had really read the page for the same person. Such a row never makes a
+    // third job skip the page, and a job that starts over clears it.
+    skipped: boolean('skipped').notNull().default(false),
   },
-  (t) => [uniqueIndex('job_page_job_unit_url_uq').on(t.jobId, t.unit, t.url)],
+  (t) => [uniqueIndex('job_page_job_unit_url_uq').on(t.jobId, t.unit, t.url), index('job_page_url_idx').on(t.url)],
 );
 
 /** Model requests made per New York calendar day, by all jobs together: the ledger the daily allowance is checked against. */

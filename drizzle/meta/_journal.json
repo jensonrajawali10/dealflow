@@ -99,6 +99,13 @@
       "when": 1794760852061,
       "tag": "0013_daily_jobs_and_flag_decisions",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1794765521247,
+      "tag": "0014_job_page_skipped",
+      "breakpoints": true
     }
   ]
 }

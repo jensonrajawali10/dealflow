@@ -24,8 +24,8 @@ async function createDailyJobs(db: Db, day: string): Promise<void> {
  *
  * They come first, so they may use everything that is left of `dailyRequests` after today's recorded requests, not
  * only the part reserved for them; with nothing left the run returns `blocked_total_cap` and creates or touches no
- * job. Otherwise it creates today's three jobs (once a day), then runs every daily job that is returned, paused,
- * interrupted or queued: the oldest day first, and within a day tv, strategist, ceo, so a day that was cut short is
+ * job. Otherwise it creates today's three jobs (once a day), then runs every daily job whose status is
+ * `returned`, `running` (interrupted), `capped` (paused) or `queued`: the oldest day first, and within a day tv, strategist, ceo, so a day that was cut short is
  * finished before today's. Each job gets its share of what is left (`ceil(left / jobs still to run)`), so one feed
  * can't starve the others, and what a job leaves goes to the next. The run ends when the allowance is spent, after
  * `dailyMaxMinutes`, when no job is left, or when the model or the archive fails. It shares a lock with the backfill:

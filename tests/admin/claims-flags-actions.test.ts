@@ -1,8 +1,9 @@
 import { eq } from 'drizzle-orm';
 import { sealData } from 'iron-session';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { insertCall } from '../../src/core/calls';
-import { call, flag, person } from '../../src/db/schema';
+import { CALL_FIELDS, valuesOf } from '../../src/admin/review-form';
+import { insertCall, updateCall } from '../../src/core/calls';
+import { call, changeLog, flag, person } from '../../src/db/schema';
 import { submitFlag } from '../../src/site/queries';
 import { createTestDb } from '../helpers/db';
 
@@ -107,5 +108,43 @@ describe('with an admin session', () => {
     expect(await dismissFlagAction(flagId, null, form({ reason: '' }))).toMatchObject({ error: expect.stringContaining('reason') });
     await expect(dismissFlagAction(flagId, null, form({ reason: 'The call is right.' }))).rejects.toThrow('REDIRECT /admin/flags');
     expect((await db.select().from(flag))[0].status).toBe('dismissed');
+  });
+});
+
+describe('the uphold form as the browser sends it: every pre-filled field', () => {
+  beforeEach(async () => {
+    held.jar.receipts_admin = await sealData({ admin: true }, { password: SECRET, ttl: 3600 });
+  });
+
+  /** The form built from the call's stored values, with textarea line breaks as CRLF. */
+  async function fullForm(over: Record<string, string> = {}) {
+    const w = await world();
+    await updateCall(w.db, w.claimId, { claimText: 'Line one.\nLine two.' }, 'Two lines.');
+    const [row] = await w.db.select().from(call).where(eq(call.id, w.claimId));
+    const values = valuesOf(row, null);
+    const fields = Object.fromEntries(CALL_FIELDS.map((k) => [k, values[k].replaceAll('\n', '\r\n')]));
+    const logged = async () => (await w.db.select().from(changeLog).where(eq(changeLog.callId, w.claimId))).length;
+    return { ...w, form: form({ ...fields, reason: 'Checked it.', ...over }), logged, before: await logged() };
+  }
+
+  it('untouched is refused as changing nothing (the CRLF breaks are not an edit)', async () => {
+    const { flagId, form: f, logged, before } = await fullForm();
+    expect(await upholdFlagAction(flagId, null, f)).toMatchObject({ error: expect.stringContaining('changes nothing') });
+    expect(await logged()).toBe(before);
+  });
+
+  it('one field edited writes exactly one change-log row', async () => {
+    const { db, flagId, form: f, logged, before } = await fullForm({ deadline: '2026-07-31' });
+    await expect(upholdFlagAction(flagId, null, f)).rejects.toThrow('REDIRECT /admin/flags');
+    expect(await logged()).toBe(before + 1);
+    expect((await db.select().from(flag))[0].status).toBe('upheld');
+  });
+
+  it('a blanked type is refused with a message and nothing is stored', async () => {
+    const { db, claimId, flagId, form: f, logged, before } = await fullForm({ type: '' });
+    expect(await upholdFlagAction(flagId, null, f)).toMatchObject({ error: expect.stringContaining('type') });
+    expect(await logged()).toBe(before);
+    expect((await db.select().from(call).where(eq(call.id, claimId)))[0].type).toBe('claim');
+    expect((await db.select().from(flag))[0].status).toBe('open');
   });
 });

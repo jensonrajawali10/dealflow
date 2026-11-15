@@ -284,7 +284,7 @@ async function collect(db: Db, jobId: number, given: RunDeps): Promise<JobRun> {
 /**
  * Prepares a returned job to be collected again from its first unit. What a person decided is not changed:
  * published and rejected drafts keep their content, status, external ids, `wrong` verdict, review log and calls.
- * - Its pages are marked not done, except those another job already read for the same person (see
+ * - Its pages are marked not done (and not skipped), except those another job really read for the same person (see
  *   skipReadElsewhere): the model is never asked about a page twice. A caption clip whose text was given back is
  *   searched for again when its unit is visited.
  * - Drafts that were never reviewed (`discarded` by finalizeJob, or `auto_rejected`) give up their external ids, so
@@ -296,7 +296,9 @@ async function collect(db: Db, jobId: number, given: RunDeps): Promise<JobRun> {
  *   its own and the job's error rate is that of the new attempt. Only the mark changes, not the verdict.
  */
 async function startOver(tx: Conn, jobId: number, feed: Feed): Promise<void> {
-  await tx.update(jobPage).set({ done: false }).where(eq(jobPage.jobId, jobId));
+  // Skip marks are cleared too: a page another job really read is skipped again below, and one nobody really read
+  // any more (the other job was sent back, or only skipped it) is read.
+  await tx.update(jobPage).set({ done: false, skipped: false }).where(eq(jobPage.jobId, jobId));
   await skipReadElsewhere(tx, jobId);
   if (feed === 'congress_scanned') await reopenFilings(tx, jobId);
   await tx
@@ -307,8 +309,8 @@ async function startOver(tx: Conn, jobId: number, feed: Feed): Promise<void> {
 }
 
 /**
- * Marks as done (text given back) the job's pages that are not done but whose URL another job has already read for the
- * same person (the slug is the first part of a unit's key). Two daily jobs overlap by a day and the year's backfill job
+ * Marks as done and skipped (text given back) the job's pages that are not done but whose URL another job has really
+ * read (done and not itself skipped) for the same person (the slug is the first part of a unit's key). Two daily jobs overlap by a day and the year's backfill job
  * covers the same days, so without this the model would be asked about the same page again. A job's own finished
  * pages are not touched. Limited to one unit when `unit` is given. Returns how many pages it marked.
  */
@@ -316,7 +318,7 @@ async function skipReadElsewhere(tx: Conn, jobId: number, unit?: string): Promis
   const other = alias(jobPage, 'read_elsewhere');
   const rows = await tx
     .update(jobPage)
-    .set({ done: true, text: null })
+    .set({ done: true, skipped: true, text: null })
     .where(
       and(
         eq(jobPage.jobId, jobId),
@@ -326,7 +328,8 @@ async function skipReadElsewhere(tx: Conn, jobId: number, unit?: string): Promis
           tx
             .select({ one: sql`1` })
             .from(other)
-            .where(and(ne(other.jobId, jobId), eq(other.done, true), eq(other.url, jobPage.url), sql`split_part(${other.unit}, '|', 1) = split_part(${jobPage.unit}, '|', 1)`)),
+            // Only a page some job really read counts: a row that was itself skipped says nothing about it.
+            .where(and(ne(other.jobId, jobId), eq(other.done, true), eq(other.skipped, false), eq(other.url, jobPage.url), sql`split_part(${other.unit}, '|', 1) = split_part(${jobPage.unit}, '|', 1)`)),
         ),
       ),
     )

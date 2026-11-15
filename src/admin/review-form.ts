@@ -86,7 +86,9 @@ export function optionsWith(options: readonly string[], current: string): string
 }
 
 const blank = (s: string) => s.trim() === '';
-const text = (s: string) => (blank(s) ? null : s.trim());
+// A browser sends a textarea's line breaks as CRLF; the stored text has LF, so a multi-line value would otherwise
+// look edited every time.
+const text = (s: string) => (blank(s) ? null : s.replaceAll('\r\n', '\n').trim());
 const id = (s: string, label: string): number | null => {
   if (blank(s)) return null;
   if (!/^\d{1,9}$/.test(s.trim())) throw new FieldError(`${label} must be a whole number.`);
