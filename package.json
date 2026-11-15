@@ -15,7 +15,8 @@
     "job:import-congress": "tsx --env-file-if-exists=.env src/jobs/import-congress.ts",
     "job:load-prices": "tsx --env-file-if-exists=.env src/jobs/load-prices.ts",
     "job:score-all": "tsx --env-file-if-exists=.env src/jobs/score-all.ts",
-    "job:check-links": "tsx --env-file-if-exists=.env src/jobs/check-links.ts"
+    "job:check-links": "tsx --env-file-if-exists=.env src/jobs/check-links.ts",
+    "job:backfill": "tsx --env-file-if-exists=.env src/jobs/backfill.ts"
   },
   "dependencies": {
     "@date-fns/tz": "^1.5.0",

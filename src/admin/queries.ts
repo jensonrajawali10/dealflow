@@ -14,6 +14,8 @@ export type QueueRow = {
   status: string | null;
   /** How many mistakes a sent-back job kept; 0 for any other. */
   mistakes: number;
+  /** Why a paused job stopped, when the runner left a reason (a model, archive or discovery failure). */
+  note: string | null;
   total: number;
   waiting: number;
   sampledTotal: number;
@@ -61,11 +63,18 @@ export async function getOverview(db: Db): Promise<Overview> {
       year: j.year,
       status: j.status,
       mistakes: j.mistakes?.length ?? 0,
+      note: pauseNote(j.cursor),
       ...(byJob.get(j.id) ?? empty),
     })),
-    importer: importer && importer.total > 0 ? { ...importer, jobId: null, feed: 'Importer drafts', year: null, status: null, mistakes: 0 } : null,
+    importer: importer && importer.total > 0 ? { ...importer, jobId: null, feed: 'Importer drafts', year: null, status: null, mistakes: 0, note: null } : null,
     unparsedFilings: filings.n,
   };
+}
+
+/** The note the job runner leaves in a paused job's cursor, if any. */
+function pauseNote(cursor: unknown): string | null {
+  const note = (cursor as { note?: unknown } | null)?.note;
+  return typeof note === 'string' ? note : null;
 }
 
 /** The status of a job, or null when there is no such job. */

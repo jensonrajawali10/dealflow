@@ -351,7 +351,8 @@ const PREFILTER: Record<FeedSpec['feed'], RegExp> = {
   ceo: termPattern(SOURCES.claimTerms),
 };
 
-function isArchiveOrg(url: string): boolean {
+/** Whether a URL is on archive.org: such a page is its own archived copy, and a caption clip there is read from the text it came with. */
+export function isArchiveOrg(url: string): boolean {
   try {
     const host = new URL(url).hostname;
     return host === 'archive.org' || host.endsWith('.archive.org');

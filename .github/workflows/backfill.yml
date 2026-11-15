@@ -1,0 +1,38 @@
+name: Backfill
+
+# Daily, after the daily collectors: the AI collectors read a little more of 2012 to today, newest years first, on
+# the free model tier. A job pauses when the day's request allowance is spent and resumes here the next day.
+on:
+  schedule:
+    - cron: '30 14 * * *' # 14:30 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run at a time: a manual run waits for the daily one instead of spending the same allowance alongside it.
+concurrency:
+  group: backfill
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    # The run stops starting new work after 300 minutes (backfillMaxMinutes in config/models.ts).
+    # A run cut short loses little: progress is saved as it goes, and the next run takes up the rest.
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # The job expects the latest tables: apply any new migration first.
+      - run: npm run db:migrate
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - run: npm run job:backfill
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          MODEL_API_KEY: ${{ secrets.MODEL_API_KEY }}

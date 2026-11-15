@@ -28,6 +28,8 @@ export type ScannedDeps = {
   fetchPdf?: (url: string) => Promise<Uint8Array>;
   render?: typeof renderPdfPages;
   now?: () => Date;
+  /** The backfill job this reading belongs to; stored on the row drafts, so the job's spot-check covers them. */
+  jobId?: number;
 };
 
 export type ScannedResult = {
@@ -215,6 +217,7 @@ export async function extractScannedFiling(db: Db, draftId: number, deps: Scanne
     const base: ReviewDraft = 'draft' in normalized ? normalized.draft : asDraft(normalized.call, 'scanned_row');
     stored.push({
       ...base,
+      ...(deps.jobId === undefined ? {} : { jobId: deps.jobId }),
       confidence: 'low',
       agentNotes: notes,
       externalId: `${filingDraft.externalId}:scan:${trade.rowIndex}`,

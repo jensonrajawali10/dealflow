@@ -211,17 +211,52 @@ export type JobMistake = {
   collected: Record<string, unknown>;
 };
 
-export const job = pgTable('job', {
-  id: serial('id').primaryKey(),
-  feed: text('feed').notNull(),
-  year: integer('year'),
-  status: text('status').$type<JobStatus>().notNull().default('queued'),
-  cursor: jsonb('cursor'), // where a stopped collector resumes
-  mistakes: jsonb('mistakes').$type<JobMistake[]>(), // the wrong spot-checked drafts of a returned job
-  // Requests used so far and the request cap of the job: the collector's budget counts requests, not dollars.
-  costSoFar: doublePrecision('cost_so_far').notNull().default(0),
-  costCap: doublePrecision('cost_cap'),
-  errorRate: doublePrecision('error_rate'),
+export const job = pgTable(
+  'job',
+  {
+    id: serial('id').primaryKey(),
+    feed: text('feed').notNull(),
+    year: integer('year'),
+    status: text('status').$type<JobStatus>().notNull().default('queued'),
+    cursor: jsonb('cursor'), // where a stopped collector resumes
+    mistakes: jsonb('mistakes').$type<JobMistake[]>(), // the wrong spot-checked drafts of a returned job
+    // Requests used so far and the request cap of the job: the collector's budget counts requests, not dollars.
+    // A backfill job has no cap of its own (its runs are capped by config/models.ts), so its cost_cap stays null.
+    costSoFar: doublePrecision('cost_so_far').notNull().default(0),
+    costCap: doublePrecision('cost_cap'),
+    errorRate: doublePrecision('error_rate'),
+  },
+  // One backfill job per feed and year.
+  (t) => [uniqueIndex('job_feed_year_uq').on(t.feed, t.year).where(sql`${t.year} is not null`)],
+);
+
+/**
+ * The pages discovery found for one unit of a backfill job (a unit is `<person slug>|<from>|<to>`), so a resumed job
+ * reads the same list in the same order and never asks the model about a finished page twice. `text` is a caption
+ * clip's text, which arrives with the clip; it is cleared when the page is done, to keep the table small.
+ */
+export const jobPage = pgTable(
+  'job_page',
+  {
+    id: serial('id').primaryKey(),
+    jobId: integer('job_id')
+      .notNull()
+      .references(() => job.id),
+    unit: text('unit').notNull(),
+    url: text('url').notNull(),
+    publishedAt: day('published_at'),
+    text: text('text'),
+    title: text('title'),
+    outlet: text('outlet'),
+    done: boolean('done').notNull().default(false),
+  },
+  (t) => [uniqueIndex('job_page_job_unit_url_uq').on(t.jobId, t.unit, t.url)],
+);
+
+/** Model requests made per New York calendar day, by all jobs together: the ledger the daily allowance is checked against. */
+export const modelUsage = pgTable('model_usage', {
+  day: day('day').primaryKey(),
+  requests: integer('requests').notNull().default(0),
 });
 
 export const draft = pgTable('draft', {

@@ -9,7 +9,11 @@ export const MODELS = {
     keyEnv: 'MODEL_API_KEY',
   },
   perFeed: {}, // feed → the same shape as `default`, to override it for one feed
-  requestsPerJob: 400, // a job stops, saves its place and resumes the next day (free-tier daily limits)
+  // The four request limits below are PROVISIONAL: the owner sets the real numbers after reading his provider's limits.
+  dailyRequests: 400, // the most model requests all jobs together may make per New York calendar day
+  dailyReservedForUpdates: 100, // the part of dailyRequests kept back for the daily collectors; the backfill may use the rest
+  requestsPerJobRun: 150, // the most one backfill job may use in one run, so several jobs make progress each day
+  backfillMaxMinutes: 300, // a backfill run stops starting new units after this long
   maxPageChars: 40_000, // text sent to the model per page
   scannedPagesPerRequest: 4, // page images of a scanned filing sent in one model request
 } as const;

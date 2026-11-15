@@ -132,7 +132,7 @@ function statusWords(row: QueueRow): string {
     case 'blocked_total_cap':
       return 'Blocked by the total cost cap';
     case 'capped':
-      return 'Stopped at its cost cap';
+      return row.note ? `Paused: ${row.note}` : 'Paused until the next run';
     default:
       return row.status.charAt(0).toUpperCase() + row.status.slice(1);
   }
