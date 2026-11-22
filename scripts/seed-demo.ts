@@ -9,7 +9,9 @@
  * It also loads a review queue for the admin pages: one demo job, waiting for review, with sampled drafts of Quinn Demo
  * (a made-up member of Congress, so the review publishes without being on config/people.yaml); a second, clean job with
  * one sampled draft and two unsampled ones of Robin Demo, which publish when the sample is judged; importer drafts and
- * an unparsed filing.
+ * an unparsed filing. For the claims and flags pages it adds Avery Demo (a made-up CEO, left out of the scorer's tables
+ * so the boards stay as they are): two claims past their deadline with no result, one claim still before its deadline,
+ * and flags on three other claims (two open, one dismissed).
  *
  * Calls and their sources go in through insertCall and updateCall, like real ones. The scorer's tables (call status,
  * outcome, portfolio_daily, person_stats) are written directly, computed from the made-up prices below, so the demo
@@ -23,7 +25,7 @@ import { insertCall, updateCall, type NewSource } from '../src/core/calls';
 import { insertDraft } from '../src/core/drafts';
 import type { Direction, NotScorableReason } from '../src/core/types';
 import { getDb, migrate, type Db } from '../src/db/client';
-import { asset, assetTicker, call, draft, job, outcome, person, personStats, portfolioDaily, prices, source } from '../src/db/schema';
+import { asset, assetTicker, call, draft, flag, job, outcome, person, personStats, portfolioDaily, prices, source } from '../src/db/schema';
 import { Calendar } from '../src/prices/calendar';
 import type { PriceLookup } from '../src/prices/store';
 import { buildPortfolio, type PortfolioResult } from '../src/scoring/portfolio';
@@ -387,6 +389,7 @@ async function seed(db: Db) {
   }
 
   await seedReviewQueue(db, assetIds.motors);
+  await seedAdminWork(db);
 
   console.log(
     `Demo data loaded (made up, for dev and tests only): ${CALLS.length} calls by ${Object.keys(PEOPLE).length} demo ` +
@@ -565,4 +568,57 @@ async function seedReviewQueue(db: Db, motorsId: number) {
   // Drafts the Congress importer set aside belong to no job; filings only the scan reader can read are not reviewable.
   await insertDraft(db, { ...base, ...quote('importer-draft', '2026-10-09'), jobId: undefined, direction: 'bullish', madeAt: when('2026-10-09'), reason: 'unresolved_asset' });
   await insertDraft(db, { feed: 'congress', kind: 'unparsed_filing', confidence: 'low', reason: 'scanned_filing', sourceUrl: 'https://example.com/demo/review/scan' });
+}
+
+/**
+ * What the claims and flags pages show: Avery Demo's claims and flags. Nothing here touches the scorer's tables, so the
+ * boards and the other demo people's pages stay as they were. The two past-due claims go in newest deadline first, to
+ * show that the list sorts by deadline.
+ */
+async function seedAdminWork(db: Db) {
+  const [avery] = await db
+    .insert(person)
+    .values({ slug: 'avery-demo', name: 'Avery Demo', group: 'ceo', role: 'Demo chief executive', organization: 'Demo Foods' })
+    .returning();
+  const claims = [
+    ['past-late', '2025-04-01', '2025-09-30', 'Demo Foods will open its second plant by the end of September 2025.', 'Demo Foods announces the second plant is open on or before 2025-09-30.'],
+    ['past-early', '2025-01-15', '2025-06-30', 'Demo Foods will cut its debt in half by the end of June 2025.', 'Demo Foods reports total debt at or below half of the January 2025 figure in a filing dated on or before 2025-06-30.'],
+    ['future', '2026-10-01', '2035-12-31', 'Demo Foods will be in every state by the end of 2035.', 'Demo Foods lists a store in all fifty states by 2035-12-31.'],
+    ['flag-dismiss', '2026-09-01', '2035-06-30', 'Demo Foods will double its menu by the middle of 2035.', 'Demo Foods lists at least twice the menu items of today by 2035-06-30.'],
+    ['flag-uphold', '2026-09-02', '2035-09-30', 'Demo Foods will pay its first dividend by the end of September 2035.', 'Demo Foods announces a dividend payment on or before 2035-09-30.'],
+    ['flag-decided', '2026-09-03', '2035-03-31', 'Demo Foods will hire 500 people by the end of March 2035.', 'Demo Foods reports 500 more employees than today by 2035-03-31.'],
+  ] as const;
+  const ids: Record<string, number> = {};
+  for (const [key, day, deadline, claimText, resolutionTest] of claims) {
+    const madeAt = new Date(`${day}T17:00:00Z`);
+    const url = `https://example.com/demo/avery-demo/${key}`;
+    ids[key] = await insertCall(db, {
+      personId: avery.id,
+      type: 'claim',
+      deadline,
+      claimText,
+      resolutionTest,
+      claimTopic: key,
+      madeAt,
+      source: {
+        url,
+        archivedUrl: `https://web.archive.org/web/${day.replaceAll('-', '')}170000/${url}`,
+        outlet: 'Demo Foods',
+        publishedAt: madeAt,
+        excerpt: `Demo quote: ${claimText}`,
+      },
+    });
+  }
+  await db.insert(flag).values([
+    { callId: ids['flag-dismiss'], email: 'reader@example.com', reason: 'The quote is from a different company.' },
+    { callId: ids['flag-uphold'], email: null, reason: 'The deadline in the quote is later than the one shown.' },
+    {
+      callId: ids['flag-decided'],
+      email: 'old-reader@example.com',
+      reason: 'Already checked.',
+      status: 'dismissed',
+      decidedAt: new Date('2026-10-20T12:00:00Z'),
+      decisionNote: 'The call is right.',
+    },
+  ]);
 }
