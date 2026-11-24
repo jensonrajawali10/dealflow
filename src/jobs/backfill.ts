@@ -2,6 +2,7 @@ import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { MODELS } from '../../config/models';
 import { openAiCompatibleModel } from '../agents/model';
+import { peopleListApproved } from '../core/people';
 import { createJobs, FEEDS, runBackfill, type Feed } from '../agents/runner';
 import { getDb } from '../db/client';
 import { nyDate } from '../prices/calendar';
@@ -60,7 +61,7 @@ async function main() {
     return;
   }
   const today = nyDate(new Date());
-  const summary = await runBackfill(db, today, { model: openAiCompatibleModel(MODELS.default), log: (message) => console.log(message) });
+  const summary = await runBackfill(db, today, { model: openAiCompatibleModel(MODELS.default), peopleApproved: peopleListApproved(), log: (message) => console.log(message) });
   console.log(describeRun(summary, today, 'Backfill'));
 }
 

@@ -5,7 +5,7 @@ import { parse } from 'yaml';
 import { MODELS } from '../../config/models';
 import { listOpenClaims, listOpenFlags, getOverview } from '../admin/queries';
 import { adminConfig } from '../admin/session';
-import { loadPeopleConfig } from '../core/people';
+import { loadPeopleConfig, peopleListApproved } from '../core/people';
 import { GROUPS, JOB_STATUSES } from '../core/types';
 import type { Db } from '../db/client';
 import { call, outcome, person, prices, source } from '../db/schema';
@@ -143,6 +143,12 @@ async function checkPeople(db: Db, path: string | undefined): Promise<CheckLine[
   return [line('People list', 'FAIL', `${parts.join('; ')}: run the people sync (npm run job:sync-people)`)];
 }
 
+/** The owner has checked config/people.yaml and set `approved: true`; the collectors wait for it. */
+async function checkPeopleApproved(path: string | undefined): Promise<CheckLine[]> {
+  if (peopleListApproved(path)) return [line('People list approved', 'PASS', 'approved: true in config/people.yaml')];
+  return [line('People list approved', 'FAIL', 'set approved: true in config/people.yaml after checking docs/decisions/people-list.md')];
+}
+
 /** The plan asks the owner to re-derive ten of the scoring cases by hand (a fixture with fewer needs all of them). */
 const MIN_CHECKED_CASES = 10;
 
@@ -201,6 +207,7 @@ export async function launchCheck(db: Db, today: string, opts: LaunchCheckOption
     ['Waiting for a person', () => checkWaiting(db, today)],
     ['Collectors', () => checkCollectors(db)],
     ['People list', () => checkPeople(db, opts.peoplePath)],
+    ['People list approved', () => checkPeopleApproved(opts.peoplePath)],
     ['Scoring cases', () => checkFixtureCases(opts.fixturePath ?? 'tests/fixtures/scoring-cases.yaml')],
     ['Admin login', () => checkAdmin(env)],
     ['Model key', () => checkModelKey(env)],

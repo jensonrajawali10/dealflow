@@ -61,3 +61,11 @@ it('package.json has the job:daily-collect script', () => {
   const scripts = (JSON.parse(readFileSync('package.json', 'utf8')) as { scripts: Record<string, string> }).scripts;
   expect(scripts['job:daily-collect']).toBe('tsx --env-file-if-exists=.env src/jobs/daily-collect.ts');
 });
+
+it('prints the skipped line once per run when the list is not approved', () => {
+  const text = describeRun({ status: 'ran', jobs: [], requests: 0, drafts: 0, stoppedBy: 'no_jobs_left', peopleNotApproved: true }, '2026-11-16', 'Daily collection');
+  const skipped = 'The people list is not approved yet (config/people.yaml, approved: false): tv, strategist and ceo jobs were skipped.';
+  expect(text.split('\n').filter((l) => l === skipped)).toHaveLength(1);
+  const approved = describeRun({ status: 'ran', jobs: [], requests: 0, drafts: 0, stoppedBy: 'no_jobs_left' }, '2026-11-16', 'Daily collection');
+  expect(approved).not.toContain('not approved');
+});

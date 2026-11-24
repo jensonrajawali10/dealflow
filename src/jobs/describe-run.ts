@@ -25,5 +25,8 @@ export function describeRun(summary: BackfillSummary, today: string, name: strin
       `- job ${j.id} (${j.feed} ${j.year ?? j.day}): ${j.status}, ${count(j.requests, 'request')}, ${count(j.drafts, 'draft')}` +
       (j.stopped ? `, paused by ${j.stopped}` : ''),
   );
-  return [head, ...lines].join('\n');
+  const skipped = summary.peopleNotApproved
+    ? ['The people list is not approved yet (config/people.yaml, approved: false): tv, strategist and ceo jobs were skipped.']
+    : [];
+  return [head, ...lines, ...skipped].join('\n');
 }

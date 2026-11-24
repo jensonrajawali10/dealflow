@@ -38,7 +38,11 @@ const PersonSchema = z
     path: ['active_to'],
   });
 
-const ConfigSchema = z.object({ people: z.array(PersonSchema) });
+const ConfigSchema = z.object({
+  /** The owner's switch: collection waits until it is true. A missing key means not approved. */
+  approved: z.boolean({ error: 'approved must be true or false' }).default(false),
+  people: z.array(PersonSchema),
+});
 
 export type PersonConfig = z.infer<typeof PersonSchema>;
 
@@ -59,6 +63,15 @@ export function normalizeName(s: string): string {
  * a date before 2012-01-01, or a name or alias shared by two different people.
  */
 export function loadPeopleConfig(path = 'config/people.yaml'): PersonConfig[] {
+  return readConfig(path).people;
+}
+
+/** Whether the owner has set `approved: true` in config/people.yaml (a missing key is false). Throws like loadPeopleConfig. */
+export function peopleListApproved(path = 'config/people.yaml'): boolean {
+  return readConfig(path).approved;
+}
+
+function readConfig(path: string): { approved: boolean; people: PersonConfig[] } {
   const parsed = ConfigSchema.safeParse(parse(readFileSync(path, 'utf8')));
   if (!parsed.success) {
     const issues = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`);
@@ -80,5 +93,5 @@ export function loadPeopleConfig(path = 'config/people.yaml'): PersonConfig[] {
       owners.set(label, p.slug);
     }
   }
-  return people;
+  return parsed.data;
 }

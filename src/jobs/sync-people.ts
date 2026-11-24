@@ -1,11 +1,12 @@
 import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { loadPeopleConfig } from '../core/people';
+import { loadPeopleConfig, peopleListApproved } from '../core/people';
 import { type Db, getDb } from '../db/client';
 import { person } from '../db/schema';
 
 /**
- * Upserts config/people.yaml into the person table by slug. Aliases and active dates stay in the config.
+ * Upserts config/people.yaml into the person table by slug, once the owner has approved the list (`approved: true`);
+ * until then it throws and writes nothing. Aliases and active dates stay in the config.
  * Refuses (changing nothing) when a slug belongs to a congress member. Rows no longer in the file are kept,
  * because calls reference person.id; they are returned and logged as `stale`. The congress check and the
  * upserts run in one transaction.
@@ -14,6 +15,11 @@ export async function syncPeople(
   db: Db,
   path = 'config/people.yaml',
 ): Promise<{ upserted: number; stale: string[] }> {
+  if (!peopleListApproved(path)) {
+    throw new Error(
+      `The people list is not approved yet (${path}, approved: false), so nothing was synced. Check every entry in docs/decisions/people-list.md, then set approved: true.`,
+    );
+  }
   const people = loadPeopleConfig(path);
   const slugs = new Set(people.map((p) => p.slug));
 

@@ -400,6 +400,11 @@ export type BackfillLimits = Pick<typeof MODELS, 'dailyRequests' | 'dailyReserve
 export type BackfillDeps = Omit<RunDeps, 'budget' | 'stopAt'> & {
   /** config/models.ts by default. */
   limits?: Partial<{ [K in keyof BackfillLimits]: number }>;
+  /**
+   * Whether the owner has approved config/people.yaml. Until he has, a run touches no tv, strategist or ceo job (see
+   * runQueue). The job entry points pass peopleListApproved(); it has no default, so a caller can not forget it.
+   */
+  peopleApproved: boolean;
 };
 
 export type BackfillSummary =
@@ -412,6 +417,8 @@ export type BackfillSummary =
       drafts: number;
       /** Why the run ended: nothing left to do, the day's allowance, the time limit, or a failure outside that would hit every job. */
       stoppedBy: 'no_jobs_left' | 'allowance' | 'time' | 'rate_limited' | 'model_error' | 'archive_down';
+      /** Set when the people list is not approved and the run left tv, strategist or ceo jobs that were waiting alone. */
+      peopleNotApproved?: true;
     };
 
 /** A stop that would repeat for the next job too. */
@@ -438,6 +445,10 @@ export type QueuePlan = {
  * for its jobs. Each job gets the budget the plan gives it, and what it used is added to the ledger when it ends,
  * also when it threw. The run ends when the allowance is spent, after `maxMinutes`, when no job is left, or when
  * the model or the archive fails (those stops would repeat for the next job).
+ *
+ * This is the one place that gates people: while `deps.peopleApproved` is false the jobs of the three person feeds
+ * are dropped from the queue, so they are left exactly as they were (status, cursor and budget untouched), and the
+ * summary says so. A congress_scanned job reads no person from the list and is not affected.
  */
 export async function runQueue(db: Db, today: string, deps: BackfillDeps, plan: QueuePlan): Promise<BackfillSummary> {
   const locked = await withAdvisoryLock(db, COLLECT_LOCK, async (): Promise<BackfillSummary> => {
@@ -446,9 +457,11 @@ export async function runQueue(db: Db, today: string, deps: BackfillDeps, plan: 
     let left = plan.allowed - (await usedOn(db, today));
     if (left <= 0) return { status: 'blocked_total_cap' };
 
-    const waiting = await plan.jobs();
+    const queued = await plan.jobs();
+    const waiting = deps.peopleApproved ? queued : queued.filter((j) => j.feed === 'congress_scanned');
     const shared = withSharedPacing(deps);
     const summary: Extract<BackfillSummary, { status: 'ran' }> = { status: 'ran', jobs: [], requests: 0, drafts: 0, stoppedBy: 'no_jobs_left' };
+    if (waiting.length < queued.length) summary.peopleNotApproved = true;
     for (const [index, next] of waiting.entries()) {
       if (left <= 0) summary.stoppedBy = 'allowance';
       else if (now() >= stopAt) summary.stoppedBy = 'time';

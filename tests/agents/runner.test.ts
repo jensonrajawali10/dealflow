@@ -435,7 +435,7 @@ it('runs returned jobs first, then paused ones, then queued ones, each newest ye
   const [waiting] = await createJobs(db, ['ceo'], [2026]);
   await setStatus(db, waiting, 'awaiting_review'); // not the runner's to touch
 
-  const summary = await runBackfill(db, TODAY, { model: fakeModel().model, people: [], now: NOW });
+  const summary = await runBackfill(db, TODAY, { model: fakeModel().model, peopleApproved: true, people: [], now: NOW });
   if (summary.status !== 'ran') throw new Error(`expected a run, got ${summary.status}`);
   expect(summary.jobs.map((j) => j.id)).toEqual([st15, st20, ceo19, tv21, st21, sc21, tv20, sc20]);
   expect(summary.jobs.every((j) => j.status === 'published')).toBe(true); // nobody is listed, so every job has nothing to do
@@ -450,7 +450,7 @@ it("does not start once today's allowance is spent, and leaves the part reserved
   const [jobId] = await createJobs(db, ['tv'], [2020]);
   const { discover, calls } = fakeDiscover({ [JAN]: clips('a', '2020-01-10', 8) });
   const { model, asked } = fakeModel();
-  const run = () => runBackfill(db, TODAY, { model, discover, people: [wholeYear], now: NOW });
+  const run = () => runBackfill(db, TODAY, { model, discover, peopleApproved: true, people: [wholeYear], now: NOW });
 
   // The provisional limits: 400 a day, 100 of them kept for the daily collectors, so the backfill has 300.
   await recordUsage(db, TODAY, 295);
@@ -478,6 +478,7 @@ it('caps what one job may use in a run, so a second job runs the same day', asyn
   const summary = await runBackfill(db, TODAY, {
     model: fakeModel().model,
     discover,
+    peopleApproved: true,
     people: [wholeYear],
     now: NOW,
     limits: { dailyRequests: 10, dailyReservedForUpdates: 2, requestsPerJobRun: 3 },
@@ -501,6 +502,7 @@ it('stops starting new units once the run has lasted its time', async () => {
   const summary = await runBackfill(db, TODAY, {
     model: fakeModel().model,
     discover,
+    peopleApproved: true,
     people: [PAT],
     now: () => new Date(clock),
     limits: { backfillMaxMinutes: 1 },
@@ -519,7 +521,7 @@ it('lets only one backfill run at a time', async () => {
   let entered!: () => void;
   const started = new Promise<void>((resolve) => (entered = resolve));
   const slow = fakeDiscover({});
-  const run = (discover: RunDeps['discover']) => runBackfill(db, TODAY, { model: fakeModel().model, discover, people: [PAT], now: NOW });
+  const run = (discover: RunDeps['discover']) => runBackfill(db, TODAY, { model: fakeModel().model, discover, peopleApproved: true, people: [PAT], now: NOW });
 
   const first = run(async (a) => {
     entered();
@@ -645,4 +647,34 @@ it('starts from the first unit when the saved unit key is no longer in the list'
   const { discover, calls } = fakeDiscover({});
   expect(await runJob(db, jobId, deps({ model: fakeModel().model, discover, people: [amy, pat] }))).toBe('published');
   expect(calls).toEqual(['amy-early|2020-01-01|2020-01-31', 'pat-pundit|2020-01-01|2020-01-31']);
+});
+
+it('with the list unapproved the backfill run touches no tv, strategist or ceo job and still runs a congress_scanned job', async () => {
+  const db = await setup();
+  const ids = await createJobs(db, ['tv', 'strategist', 'ceo', 'congress_scanned'], [2020]);
+  const [scanned] = await db.select().from(job).where(eq(job.feed, 'congress_scanned'));
+  const before = await db.select().from(job).where(inArray(job.feed, ['tv', 'strategist', 'ceo']));
+  const { discover, calls } = fakeDiscover({ [JAN]: clips('a', '2020-01-10', 3) });
+  const { model, asked } = fakeModel();
+
+  const summary = await runBackfill(db, TODAY, { model, discover, peopleApproved: false, people: [PAT], now: NOW });
+  if (summary.status !== 'ran') throw new Error(`expected a run, got ${summary.status}`);
+  expect(summary.jobs.map((j) => j.id)).toEqual([scanned.id]); // the scanned job had no filings, so it finished
+  expect(summary.jobs[0].status).toBe('published');
+  expect(summary.peopleNotApproved).toBe(true);
+  expect(calls).toEqual([]);
+  expect(asked).toEqual([]);
+  expect(await db.select().from(job).where(inArray(job.feed, ['tv', 'strategist', 'ceo']))).toEqual(before); // status, cursor, budget as they were
+  expect(ids).toHaveLength(4);
+});
+
+it('with the list approved the backfill runs the person jobs as before, and says nothing about an approval', async () => {
+  const db = await setup();
+  const [jobId] = await createJobs(db, ['tv'], [2020]);
+  const { discover } = fakeDiscover({ [JAN]: clips('a', '2020-01-10', 2) });
+  const summary = await runBackfill(db, TODAY, { model: fakeModel().model, discover, peopleApproved: true, people: [PAT], now: NOW });
+  if (summary.status !== 'ran') throw new Error(`expected a run, got ${summary.status}`);
+  expect(summary.jobs.map((j) => j.id)).toEqual([jobId]);
+  expect(summary.requests).toBe(2);
+  expect(summary.peopleNotApproved).toBeUndefined();
 });

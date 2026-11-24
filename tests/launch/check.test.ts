@@ -12,12 +12,12 @@ const GOOD_ENV = { ADMIN_PASSWORD: 'a-long-test-password', SESSION_SECRET: 'x'.r
 const TODAY = '2026-11-12';
 
 /** A folder holding a people list and a scoring fixture, so a check does not depend on the repo's own files. */
-function scratch(people: string[], checkedBy: (string | undefined)[]) {
+function scratch(people: string[], checkedBy: (string | undefined)[], approved = true) {
   const dir = mkdtempSync(path.join(tmpdir(), 'launch-check-'));
   const peoplePath = path.join(dir, 'people.yaml');
   writeFileSync(
     peoplePath,
-    `people:\n${people
+    `approved: ${approved}\npeople:\n${people
       .map((slug) => `  - { slug: ${slug}, name: ${slug}, group: tv, role: Host, organization: Net, active_from: 2015-01-01 }`)
       .join('\n')}\n`,
   );
@@ -65,7 +65,7 @@ async function addCall(db: Db, personId: number, over: Partial<typeof call.$infe
 }
 
 describe('launchCheck', () => {
-  it('has the eleven checks, coverage one line per group', async () => {
+  it('has the twelve checks, coverage one line per group', async () => {
     const db = await createTestDb();
     const lines = await run(db);
     expect(lines.map((l) => l.name)).toEqual([
@@ -79,6 +79,7 @@ describe('launchCheck', () => {
       'Waiting for a person',
       'Collectors',
       'People list',
+      'People list approved',
       'Scoring cases',
       'Admin login',
       'Model key',
@@ -222,6 +223,21 @@ describe('launchCheck', () => {
     expect(l.detail).toBe('in the database but not in config/people.yaml: carl: run the people sync (npm run job:sync-people)');
   });
 
+  it('the launch check line is FAIL until approved and PASS after', async () => {
+    const db = await createTestDb();
+    const waiting = scratch(['ann', 'bob'], ['JR', 'JR'], false);
+    expect(line(await run(db, waiting), 'People list approved')).toEqual({
+      name: 'People list approved',
+      level: 'FAIL',
+      detail: 'set approved: true in config/people.yaml after checking docs/decisions/people-list.md',
+    });
+    expect(line(await run(db), 'People list approved')).toEqual({
+      name: 'People list approved',
+      level: 'PASS',
+      detail: 'approved: true in config/people.yaml',
+    });
+  });
+
   it('people list: names who is missing from the database', async () => {
     const db = await createTestDb();
     await addPerson(db, 'ann');
@@ -303,7 +319,7 @@ describe('launchCheck', () => {
     const l = line(lines, 'People list');
     expect(l.level).toBe('FAIL');
     expect(l.detail).toContain('ENOENT');
-    expect(lines).toHaveLength(14);
+    expect(lines).toHaveLength(15);
     expect(line(lines, 'Admin login').level).toBe('PASS');
   });
 });

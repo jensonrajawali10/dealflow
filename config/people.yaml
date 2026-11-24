@@ -1,4 +1,4 @@
-# DRAFT, awaiting the owner's approval (Plan 3, Task 1, step 4). No live collection runs until it is approved.
+# DRAFT, awaiting the owner's approval (Plan 3, Task 1, step 4). The collectors skip the tv, strategist and ceo feeds until `approved` below is true.
 # Built from public sources; the per-person sources and what is still unsure are in docs/decisions/people-list.md.
 #
 # active_from / active_to bound when a person's calls count: the start and end of the role, clipped to
@@ -9,6 +9,9 @@
 #
 # Coverage is NOT complete: the chief US equity strategist seats at 15 banks are covered only where a
 # holder could be sourced. Known gaps are listed in docs/decisions/people-list.md.
+# OWNER: check every entry in docs/decisions/people-list.md, then change `approved` to true.
+# Until then no tv, strategist or ceo collection runs, and npm run job:sync-people refuses.
+approved: false
 people:
   - slug: david-kostin
     name: David Kostin

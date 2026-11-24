@@ -1,5 +1,7 @@
 # People list (draft, awaiting Jenson's approval)
 
+The collectors wait for the switch `approved: false` at the top of `config/people.yaml`; set it to `true` once you have checked every entry here.
+
 **Status: DRAFT.** Nothing here is approved. `config/people.yaml` is the file; this page explains where each entry comes from so you can approve or edit it. Plan 3, Task 1, step 4 is your review. No live collection runs until you approve.
 
 How to read the table:

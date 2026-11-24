@@ -35,6 +35,7 @@ async function setup() {
 
 /** Everything a run needs that is not under test; no test touches the network. */
 const deps = (over: Partial<BackfillDeps> & Pick<BackfillDeps, 'model'>): BackfillDeps => ({
+  peopleApproved: true,
   people: PEOPLE,
   now: NOW,
   sleep: async () => {},
@@ -317,4 +318,31 @@ it('a skipped row never makes a third job skip the page', async () => {
 it('a job has a year or a day, never both', async () => {
   const db = await setup();
   await expect(db.insert(job).values({ feed: 'tv', year: 2026, day: TODAY })).rejects.toThrow();
+});
+
+it('with the list unapproved the daily collector touches no person job', async () => {
+  const db = await setup();
+  const { calls, discover } = fakeDiscover({ [ANN_NOW]: pages('ann-anchor', TODAY, 'a', 2) });
+  const { model, asked } = fakeModel();
+  const summary = await dailyCollect(db, TODAY, deps({ model, discover, peopleApproved: false }));
+  expect(summary).toMatchObject({ status: 'ran', jobs: [], requests: 0, drafts: 0, peopleNotApproved: true });
+  expect(calls).toEqual([]);
+  expect(asked).toEqual([]);
+  // The day's jobs exist (creating them is harmless) and are exactly as created.
+  expect((await dailyJobs(db)).map((j) => [j.feed, j.status, j.cursor, j.costSoFar])).toEqual([
+    ['tv', 'queued', null, 0],
+    ['strategist', 'queued', null, 0],
+    ['ceo', 'queued', null, 0],
+  ]);
+  expect(await usedOn(db, TODAY)).toBe(0);
+});
+
+it('with the list unapproved the backfill run through the same gate leaves a person job alone too', async () => {
+  const db = await setup();
+  const [year] = await createJobs(db, ['tv'], [2026]);
+  const { calls, discover } = fakeDiscover({});
+  const summary = await runBackfill(db, TODAY, deps({ model: fakeModel().model, discover, peopleApproved: false }));
+  expect(summary).toMatchObject({ status: 'ran', jobs: [], peopleNotApproved: true });
+  expect(calls).toEqual([]);
+  expect((await db.select().from(job).where(eq(job.id, year)))[0]).toMatchObject({ status: 'queued', cursor: null, costSoFar: 0 });
 });

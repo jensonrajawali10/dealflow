@@ -1,6 +1,6 @@
 # Launch check
 
-**Status (2026-11-16): the script is written and has been run once, on development data only.** It cannot say "ready to launch" on its own: a few things it cannot see are in the manual list at the bottom. You decide when to launch.
+**Status (2026-11-24): the script is written and has been run once, on development data only.** It cannot say "ready to launch" on its own: a few things it cannot see are in the manual list at the bottom. You decide when to launch.
 
 ## How to run it
 
@@ -35,6 +35,7 @@ What the three words mean:
 | Waiting for a person | Drafts waiting for review, open flags from visitors, and CEO claims past their deadline that nobody has marked true or false | Never. It is a NOTE with the three counts, or PASS when all three are zero |
 | Collectors | The collection jobs counted by status, and why a paused job stopped | Never. It is always a NOTE, because the backfill is expected to be in progress |
 | People list | Everyone in `config/people.yaml` is in the database, and nobody is in the database who is not in the file (members of Congress are not in the file and are left out) | The two differ. Run `npm run job:sync-people` |
+| People list approved | `approved: true` is set in `config/people.yaml` (the collectors wait for it) | It is `false` or missing. Check every entry in `docs/decisions/people-list.md`, then set it to `true` |
 | Scoring cases | At least ten of the hand-worked scoring examples in `tests/fixtures/scoring-cases.yaml` have the initials of the person who re-derived them by hand (ideally all of them) | Fewer than ten have initials. It gives how many do |
 | Admin login | `ADMIN_PASSWORD` (at least 16 characters) and `SESSION_SECRET` (at least 32 characters) are both set. It never prints them | Either is missing, the secret is too short, or the password has fewer than 16 characters |
 | Model key | Only whether `MODEL_API_KEY` is set. It never prints it | Never. It is always a NOTE |
@@ -44,7 +45,7 @@ If a check itself breaks (for example a database error), that line says FAIL wit
 
 ## A real run, on development data
 
-- **Date:** 2026-11-16.
+- **Date:** 2026-11-24 (rerun after the "People list approved" line was added; first run 2026-11-16).
 - **Database:** a copy of `.pglite-smoke`, the local development database that holds the October 2026 trial import of House filings (209 trades by 17 members, from 1 to 31 October 2026; see `congress-backfill-report.md`). The copy was brought up to the current table layout with `npm run db:migrate` first. It is **development data, not live data**: the real production database does not exist yet, so a real launch check has never been run.
 - **Command:** `npm run launch-check` (no `--with-tests`).
 - **Reading it:** the many FAIL lines are expected for this database. It has no strategists, TV pundits or CEOs, no prices, no scores and no people list loaded, because none of those steps has run against it. That is what the check is for: on a database that is ready, these lines turn to PASS or NOTE.
@@ -62,11 +63,12 @@ FAIL  Prices: no prices are loaded: run the price job (npm run job:load-prices)
 NOTE  Waiting for a person: 3 drafts waiting for review, 0 open flags, 0 claims past their deadline without a resolution
 NOTE  Collectors: no jobs yet
 FAIL  People list: in config/people.yaml but not in the database: adam-parker, andy-jassy, art-cashin, barry-bannister, barry-knapp and 84 more: run the people sync (npm run job:sync-people)
+FAIL  People list approved: set approved: true in config/people.yaml after checking docs/decisions/people-list.md
 FAIL  Scoring cases: only 0 of 56 cases were checked by a person; at least 10 needed
 FAIL  Admin login: ADMIN_PASSWORD and SESSION_SECRET (at least 32 characters) must both be set; until then the admin area is closed
 NOTE  Model key: MODEL_API_KEY is not set
 NOTE  Tests: not run; use --with-tests
-1 PASS, 5 NOTE, 8 FAIL
+1 PASS, 5 NOTE, 9 FAIL
 ```
 
 The command finished with exit code 1, as it should with FAIL lines. The test suite itself is run separately before each commit; this document's run did not use `--with-tests`.
@@ -82,7 +84,7 @@ Tick each when done. None of these is a code fix I can finish for you; each need
 
 ### Decisions only you can make
 
-- [ ] **The people list is approved.** Read `docs/decisions/people-list.md`, fix or approve every entry, then run `npm run job:sync-people`. Nothing in the code stops collection if the list is unapproved; only the missing model key does. Do not add `MODEL_API_KEY` or push the workflows before you approve.
+- [ ] **The people list is approved.** Read `docs/decisions/people-list.md` and fix or approve every entry. Then set `approved: true` at the top of `config/people.yaml` (it is `false` now) and run `npm run job:sync-people`. Until the switch is `true`, the backfill and the daily collector skip every tv, strategist and ceo job, and `job:sync-people` refuses to run.
 - [ ] **Spot-check 20 Congress trades.** The table is in `docs/decisions/congress-backfill-report.md`: open each filing link, find the row and compare the date, ticker, direction and owner. All 20 should match.
 - [ ] **Hand-check the scoring examples.** Take at least ten cases (ideally all) in `tests/fixtures/scoring-cases.yaml`, re-derive each answer by hand and write your initials in its `checked_by`. Once ten have initials, the launch check's "Scoring cases" line turns PASS.
 - [ ] **Legal advice on reading sites that opt out of AI agents.** The collector skips any site whose `robots.txt` says no to AI agents (`respectAiOptOut` in `config/sources.ts`). Turning that off is your call, after advice. Note that the big TV outlets opt out, and TV captions from the news archive stop in October 2024, so coverage after that date depends on sources not found yet.

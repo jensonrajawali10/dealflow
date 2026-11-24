@@ -3,6 +3,7 @@ import { pathToFileURL } from 'node:url';
 import { MODELS } from '../../config/models';
 import { dailyCollect } from '../agents/daily';
 import { openAiCompatibleModel } from '../agents/model';
+import { peopleListApproved } from '../core/people';
 import { getDb } from '../db/client';
 import { nyDate } from '../prices/calendar';
 import { describeRun } from './describe-run';
@@ -11,7 +12,7 @@ import { describeRun } from './describe-run';
 async function main() {
   const db = getDb();
   const today = nyDate(new Date());
-  const summary = await dailyCollect(db, today, { model: openAiCompatibleModel(MODELS.default), log: (message) => console.log(message) });
+  const summary = await dailyCollect(db, today, { model: openAiCompatibleModel(MODELS.default), peopleApproved: peopleListApproved(), log: (message) => console.log(message) });
   console.log(describeRun(summary, today, 'Daily collection'));
 }
 

@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadPeopleConfig } from '../../src/core/people';
+import { loadPeopleConfig, peopleListApproved } from '../../src/core/people';
 import type { Db } from '../../src/db/client';
 import { person } from '../../src/db/schema';
 import { syncPeople } from '../../src/jobs/sync-people';
@@ -34,7 +34,9 @@ function entry(slug: string, fields: Fields = {}): string {
   return `\n  - ${lines.join('\n    ')}`;
 }
 
-const config = (...entries: string[]) => yamlFile(`people:${entries.join('')}\n`);
+const config = (...entries: string[]) => yamlFile(`approved: true\npeople:${entries.join('')}\n`);
+/** A list the owner has not approved: the same file with the switch left at false. */
+const unapproved = (...entries: string[]) => yamlFile(`approved: false\npeople:${entries.join('')}\n`);
 
 /** The columns config/people.yaml manages (the Congress member columns belong to sync-members). */
 type PersonRow = Pick<typeof person.$inferSelect, 'slug' | 'name' | 'group' | 'role' | 'organization'>;
@@ -191,6 +193,25 @@ describe('loadPeopleConfig', () => {
   });
 });
 
+describe('the approval switch', () => {
+  const one = entry('a');
+
+  it('a people file without the key, or with approved: false, is not approved; approved: true is; "yes" is a validation error', () => {
+    expect(peopleListApproved(yamlFile(`people:${one}\n`))).toBe(false);
+    expect(peopleListApproved(yamlFile(`approved: false\npeople:${one}\n`))).toBe(false);
+    expect(peopleListApproved(yamlFile(`approved: true\npeople:${one}\n`))).toBe(true);
+    expect(() => peopleListApproved(yamlFile(`approved: "yes"\npeople:${one}\n`))).toThrow(/approved/);
+    expect(() => loadPeopleConfig(yamlFile(`approved: "yes"\npeople:${one}\n`))).toThrow(/approved/);
+  });
+
+  it('loadPeopleConfig returns the same people whatever the approval says', () => {
+    const people = loadPeopleConfig(yamlFile(`people:${one}\n`));
+    expect(people).toHaveLength(1);
+    expect(loadPeopleConfig(unapproved(one))).toEqual(people);
+    expect(loadPeopleConfig(config(one))).toEqual(people);
+  });
+});
+
 describe('syncPeople', () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -223,6 +244,13 @@ describe('syncPeople', () => {
     } as const;
     await syncPeople(db, config(entry('a', changed), entry('b', { group: 'ceo' })));
     expect(await rows(db)).toEqual([row('a', changed), row('b', { group: 'ceo' })]);
+  });
+
+  it('sync-people refuses an unapproved list and writes nothing (the command then exits with code 1)', async () => {
+    const db = await createTestDb();
+    await expect(syncPeople(db, unapproved(entry('a'), entry('b')))).rejects.toThrow(/not approved[\s\S]*approved: true/);
+    expect(await rows(db)).toEqual([]);
+    expect(await syncPeople(db, config(entry('a')))).toEqual({ upserted: 1, stale: [] });
   });
 
   it('refuses a slug that belongs to a congress member and changes nothing', async () => {

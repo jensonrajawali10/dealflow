@@ -55,6 +55,8 @@ GitHub switches scheduled workflows off after 60 days with no activity in the re
 
 Link checks run at about one request per second. On a private repo, a daily run over thousands of links can use more than the free Actions minutes (roughly 60-90 hours a month). Either make the repo public (Actions are then free) or change the schedule to weekly. This is still an open decision.
 
+The backfill and the daily collector skip every tv, strategist and ceo job until the owner sets `approved: true` at the top of `config/people.yaml` (and `npm run job:sync-people` refuses until then); the launch check's "People list approved" line shows where it stands.
+
 ## Rerunning a job by hand
 
 From GitHub: Actions → pick the workflow → Run workflow.
