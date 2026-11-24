@@ -1,4 +1,4 @@
-# People list (draft, awaiting Jenson's approval)
+# People list (draft, awaiting the owner's approval)
 
 The collectors wait for the switch `approved: false` at the top of `config/people.yaml`; set it to `true` once you have checked every entry here.
 
