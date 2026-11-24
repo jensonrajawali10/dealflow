@@ -2,7 +2,7 @@
 
 How to put the site online, where the secrets live, and how to rerun the jobs. Written for the owner: every step that needs you says exactly what to click or paste.
 
-**Status (2026-11-10): not deployed.** The code is ready on the local branch `build`. Nothing has been pushed to GitHub, and no account or paid plan has been set up.
+**Status (2026-11-24): the code is public on GitHub; the site is not deployed.** The scheduled jobs are switched off until their keys exist. No database, hosting or paid plan has been set up yet.
 
 ## What you need before going live
 
