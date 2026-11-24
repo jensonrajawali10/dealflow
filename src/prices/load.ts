@@ -6,7 +6,7 @@ import { ASSET_TYPES } from '../core/types';
 import type { Db } from '../db/client';
 import { asset, assetTicker, call, prices } from '../db/schema';
 import { HttpError } from './providers/http';
-import type { PriceProvider } from './providers/types';
+import type { PriceBar, PriceProvider } from './providers/types';
 
 const START = '2011-12-01';
 const CHUNK = 2000; // 4 bind parameters per row, well under the Postgres limit of 65,535
@@ -146,7 +146,7 @@ export async function loadPrices(
       .where(sql`upper(${assetTicker.ticker}) = 'SPY'`)
       .limit(1);
     if (spy) wanted.add(spy.assetId);
-    if (wanted.size === 0) return { inserted: 0, attempted: 0, failed: [] };
+    if (wanted.size === 0) return { inserted: 0, attempted: 0, failed: [], withoutAdjusted: [] };
     chosen = await db.select().from(asset).where(inArray(asset.id, [...wanted])).orderBy(asc(asset.id));
     const proxyIds = chosen.map((a) => a.returnProxyAssetId).filter((i): i is number => i !== null && !wanted.has(i));
     if (proxyIds.length) chosen.push(...(await db.select().from(asset).where(inArray(asset.id, proxyIds))));
@@ -157,6 +157,7 @@ export async function loadPrices(
   let inserted = 0;
   let attempted = 0;
   const failed: PriceLoadFailure[] = [];
+  const withoutAdjusted: { symbol: string; rows: number }[] = [];
   for (const a of chosen) {
     const symbol = await symbolFor(db, a);
     if (!symbol) {
@@ -165,7 +166,9 @@ export async function loadPrices(
     }
     attempted++;
     try {
-      inserted += await loadAsset(db, a, symbol, symbol.startsWith('FRED:') ? deps.fred : deps.provider, opts.until);
+      const loaded = await loadAsset(db, a, symbol, symbol.startsWith('FRED:') ? deps.fred : deps.provider, opts.until);
+      inserted += loaded.inserted;
+      if (loaded.withoutAdjusted > 0) withoutAdjusted.push({ symbol, rows: loaded.withoutAdjusted });
     } catch (err) {
       // A wrong or missing key fails every symbol the same way: stop at once instead of repeating it thousands of times.
       if (isAuthFailure(err)) throw err;
@@ -174,7 +177,7 @@ export async function loadPrices(
       failed.push({ symbol, message });
     }
   }
-  return { inserted, attempted, failed };
+  return { inserted, attempted, failed, withoutAdjusted };
 }
 
 export type PriceLoadFailure = { symbol: string; message: string };
@@ -184,6 +187,8 @@ export type PriceLoadResult = {
   attempted: number;
   /** Symbols whose download or storage failed; the rest of the load went on. */
   failed: PriceLoadFailure[];
+  /** Symbols with rows the provider sent without an adjusted price: the plain close was stored for them. */
+  withoutAdjusted: { symbol: string; rows: number }[];
 };
 
 /** 401 and 403 are a wrong or missing key, 402 a plan that is used up: none of them gets better with the next symbol. */
@@ -198,36 +203,51 @@ export function summarizePriceLoad(r: PriceLoadResult): { lines: string[]; allFa
     lines.push(`Failed symbols (${r.failed.length} of ${r.attempted}); the other assets were loaded:`);
     for (const f of r.failed) lines.push(`  ${f.symbol}: ${f.message}`);
   }
+  for (const w of r.withoutAdjusted) {
+    lines.push(`${w.symbol}: ${w.rows} rows came without an adjusted price; the plain close was stored`);
+  }
+  if (r.withoutAdjusted.length > 0) {
+    lines.push(`${r.withoutAdjusted.reduce((n, w) => n + w.rows, 0)} rows in total came without an adjusted price`);
+  }
   return { lines, allFailed: r.attempted > 0 && r.failed.length === r.attempted };
 }
 
-/** One asset: returns how many new dates were stored. */
-async function loadAsset(db: Db, a: AssetRow, symbol: string, source: PriceProvider, until: string): Promise<number> {
+/** One asset: how many new dates were stored, and how many of the rows written came without an adjusted price. */
+async function loadAsset(
+  db: Db,
+  a: AssetRow,
+  symbol: string,
+  source: PriceProvider,
+  until: string,
+): Promise<{ inserted: number; withoutAdjusted: number }> {
   const [lastRow] = await db
     .select({ date: prices.date, adjClose: prices.adjClose })
     .from(prices)
     .where(eq(prices.assetId, a.id))
     .orderBy(desc(prices.date))
     .limit(1);
-  const toRows = (bars: { date: string; close: number; adjClose: number }[]): PriceRow[] =>
-    bars.map((b) => ({ assetId: a.id, date: b.date, close: b.close, adjClose: b.adjClose }));
+  const write = async (bars: PriceBar[], overwrite: boolean): Promise<number> => {
+    const rows: PriceRow[] = bars.map((b) => ({ assetId: a.id, date: b.date, close: b.close, adjClose: b.adjClose }));
+    await writeRows(db, rows, overwrite);
+    return bars.filter((b) => !b.adjusted).length;
+  };
 
   if (!lastRow) {
-    const rows = toRows(await source.daily(symbol, START, until));
-    await writeRows(db, rows, false);
-    return rows.length;
+    const bars = await source.daily(symbol, START, until);
+    return { inserted: bars.length, withoutAdjusted: await write(bars, false) };
   }
-  if (lastRow.date > until) return 0;
+  if (lastRow.date > until) return { inserted: 0, withoutAdjusted: 0 };
   let bars = await source.daily(symbol, lastRow.date, until);
   const overlap = bars.find((b) => b.date === lastRow.date);
   const changed =
     overlap !== undefined &&
     Math.abs(overlap.adjClose - lastRow.adjClose) / Math.max(Math.abs(lastRow.adjClose), 1e-12) > REL_TOL;
+  let withoutAdjusted: number;
   if (changed) {
     bars = await source.daily(symbol, START, until);
-    await writeRows(db, toRows(bars), true);
+    withoutAdjusted = await write(bars, true);
   } else {
-    await writeRows(db, toRows(bars.filter((b) => b.date > lastRow.date)), false);
+    withoutAdjusted = await write(bars.filter((b) => b.date > lastRow.date), false);
   }
-  return bars.filter((b) => b.date > lastRow.date).length;
+  return { inserted: bars.filter((b) => b.date > lastRow.date).length, withoutAdjusted };
 }

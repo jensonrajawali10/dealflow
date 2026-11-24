@@ -22,7 +22,19 @@ test.each([
   const { provider } = eodhdWith(fixture(file));
   const bars = await provider.daily(symbol, '2012-01-01', '2012-12-31');
   expect(bars).toHaveLength(raw.length);
-  expect(bars[0]).toEqual({ date: raw[0].date, close: raw[0].close, adjClose: raw[0].adjusted_close });
+  expect(bars[0]).toEqual({ date: raw[0].date, close: raw[0].close, adjClose: raw[0].adjusted_close, adjusted: true });
+});
+
+test('EODHD flags a row with no adjusted_close and falls back to the plain close', async () => {
+  const body = JSON.stringify([
+    { date: '2012-01-03', close: 50, adjusted_close: null },
+    { date: '2012-01-04', close: 51, adjusted_close: 40 },
+  ]);
+  const { provider } = eodhdWith(body);
+  expect(await provider.daily('AAPL.US', '2012-01-01', '2012-01-31')).toEqual([
+    { date: '2012-01-03', close: 50, adjClose: 50, adjusted: false },
+    { date: '2012-01-04', close: 51, adjClose: 40, adjusted: true },
+  ]);
 });
 
 test('EODHD builds the documented request URL', async () => {
@@ -79,14 +91,14 @@ test('FRED parses the CSV, skips missing values and sets adjClose = close', asyn
   );
   expect(bars).toHaveLength(13); // 14 data rows, one blank (MLK day)
   expect(bars.map((b) => b.date)).not.toContain('2012-01-16');
-  expect(bars[0]).toEqual({ date: '2012-01-03', close: 1.97, adjClose: 1.97 });
+  expect(bars[0]).toEqual({ date: '2012-01-03', close: 1.97, adjClose: 1.97, adjusted: true });
 });
 
 test('FRED skips "." values and fails clearly on HTTP errors', async () => {
   const csv = 'observation_date,DCOILWTICO\n2012-01-03,.\n2012-01-04,101.5\n';
   const ok = fredProvider({ fetchFn: vi.fn<typeof fetch>(async () => reply(csv)), sleep: noSleep });
   expect(await ok.daily('FRED:DCOILWTICO', '2012-01-01', '2012-01-31')).toEqual([
-    { date: '2012-01-04', close: 101.5, adjClose: 101.5 },
+    { date: '2012-01-04', close: 101.5, adjClose: 101.5, adjusted: true },
   ]);
   const bad = fredProvider({ fetchFn: vi.fn<typeof fetch>(async () => reply('nope', 404)), sleep: noSleep });
   await expect(bad.daily('FRED:NOPE', '2012-01-01', '2012-01-31')).rejects.toThrow(/FRED.*404/);

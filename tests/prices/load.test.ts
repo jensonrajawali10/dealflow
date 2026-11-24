@@ -17,7 +17,8 @@ function fake(bars: Record<string, PriceBar[]>) {
   };
   return { provider, calls };
 }
-const bar = (date: string, close: number, adjClose = close): PriceBar => ({ date, close, adjClose });
+const bar = (date: string, close: number, adjClose = close, adjusted = true): PriceBar => ({ date, close, adjClose, adjusted });
+const unadjusted = (date: string, close: number): PriceBar => bar(date, close, close, false);
 
 test('syncAssetsConfig upserts by slug, links proxies and adds SPY asset_ticker once', async () => {
   const db = await createTestDb();
@@ -229,11 +230,11 @@ test('when every symbol fails the summary says so', async () => {
 });
 
 test('a partial failure is a summary but not an all-failed outcome', () => {
-  const s = summarizePriceLoad({ inserted: 5, attempted: 3, failed: [{ symbol: 'BAD.US', message: 'HTTP 404' }] });
+  const s = summarizePriceLoad({ inserted: 5, attempted: 3, failed: [{ symbol: 'BAD.US', message: 'HTTP 404' }], withoutAdjusted: [] });
   expect(s.allFailed).toBe(false);
   expect(s.lines[0]).toBe('Inserted 5 price rows');
-  expect(summarizePriceLoad({ inserted: 5, attempted: 3, failed: [] }).lines).toEqual(['Inserted 5 price rows']);
-  expect(summarizePriceLoad({ inserted: 0, attempted: 0, failed: [] }).allFailed).toBe(false);
+  expect(summarizePriceLoad({ inserted: 5, attempted: 3, failed: [], withoutAdjusted: [] }).lines).toEqual(['Inserted 5 price rows']);
+  expect(summarizePriceLoad({ inserted: 0, attempted: 0, failed: [], withoutAdjusted: [] }).allFailed).toBe(false);
 });
 
 test.each([401, 402, 403])('an HTTP %i from the provider (a bad key or plan) aborts the whole load', async (status) => {
@@ -243,4 +244,35 @@ test.each([401, 402, 403])('an HTTP %i from the provider (a bad key or plan) abo
   await expect(
     loadPrices(db, { provider, fred: fake({}).provider }, { until: '2024-01-10', assetIds: Object.values(ids) }),
   ).rejects.toThrow(`HTTP ${status}`);
+});
+
+test('rows without an adjusted price are stored with the plain close, counted per symbol and reported', async () => {
+  const db = await createTestDb();
+  const ids = await threeStocks(db);
+  const provider = fake({
+    'AAA.US': [unadjusted('2024-01-02', 10), unadjusted('2024-01-03', 11), bar('2024-01-04', 12)],
+    'BAD.US': [bar('2024-01-02', 20, 19)],
+    'CCC.US': [unadjusted('2024-01-02', 30)],
+  }).provider;
+  const r = await loadPrices(db, { provider, fred: fake({}).provider }, { until: '2024-01-10', assetIds: Object.values(ids) });
+  expect(r.inserted).toBe(5);
+  expect(r.withoutAdjusted).toEqual([
+    { symbol: 'AAA.US', rows: 2 },
+    { symbol: 'CCC.US', rows: 1 },
+  ]);
+  const stored = await db.select().from(prices).where(eq(prices.assetId, ids.AAA));
+  expect(stored.map((x) => [x.close, x.adjClose])).toEqual(expect.arrayContaining([[10, 10], [11, 11]]));
+  const lines = summarizePriceLoad(r).lines;
+  expect(lines).toContain('AAA.US: 2 rows came without an adjusted price; the plain close was stored');
+  expect(lines).toContain('CCC.US: 1 rows came without an adjusted price; the plain close was stored');
+  expect(lines.at(-1)).toBe('3 rows in total came without an adjusted price');
+});
+
+test('a run where every row has an adjusted price prints nothing extra', async () => {
+  const db = await createTestDb();
+  const ids = await threeStocks(db);
+  const provider = fake({ 'AAA.US': [bar('2024-01-02', 10, 9)] }).provider;
+  const r = await loadPrices(db, { provider, fred: fake({}).provider }, { until: '2024-01-10', assetIds: Object.values(ids) });
+  expect(r.withoutAdjusted).toEqual([]);
+  expect(summarizePriceLoad(r).lines).toEqual(['Inserted 1 price rows']);
 });

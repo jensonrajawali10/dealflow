@@ -99,6 +99,7 @@ Use this when a quote turns out to be misattributed or otherwise wrong and corre
 |---|---|---|
 | `scoreAll: no prices loaded up to <date>: run the price job first` | The price table is empty | Run `npm run job:load-prices` |
 | `scoreAll: SPY asset not found` | The asset list was never copied into the database | Run `npm run job:load-prices` (it syncs the asset list first) |
+| `<symbol>: N rows came without an adjusted price; the plain close was stored` in the price job's log (with a total line) | The price service sent those days with no adjusted price, so the plain close was used in its place. Scores stay as before, but a stock with dividends or splits can be scored slightly wrong for those days | Check the symbol with the price service |
 | `N of M people failed (ids ...)` at the end of a scoring run | Those people were skipped and keep their previous numbers; everyone else was stored | Read the error above that line in the log, fix the data or the bug, rerun |
 | Locked out of the admin sign-in ("Too many attempts") | Too many wrong passwords from your address, or 30 from anyone, in the last 15 minutes | Wait 15 minutes, or delete the rows of the table `login_attempt` |
 | A person has verdicts but no growth chart | Their price data had a corrupt row; the log names the asset | Fix or reload that asset's prices, rerun scoring |

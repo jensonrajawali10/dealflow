@@ -19,7 +19,12 @@ export function eodhdProvider(opts: HttpDeps & { apiKey?: string } = {}): PriceP
         throw new Error(`EODHD returned invalid JSON for ${symbol}: ${text.slice(0, 100)}`);
       }
       if (!Array.isArray(rows)) throw new Error(`EODHD returned an unexpected response for ${symbol}`);
-      return rows.map((r) => ({ date: r.date, close: r.close, adjClose: r.adjusted_close ?? r.close }));
+      return rows.map((r) => ({
+        date: r.date,
+        close: r.close,
+        adjClose: r.adjusted_close ?? r.close,
+        adjusted: r.adjusted_close != null,
+      }));
     },
   };
 }
