@@ -375,3 +375,17 @@ export const personStats = pgTable('person_stats', {
   spanDays: integer('span_days'),
   eligible: boolean('eligible').notNull().default(false),
 });
+
+/**
+ * One row per FAILED admin sign-in (a right password is never stored). `visitor` is a salted hash of the address,
+ * never the address. The limit and the 24-hour clean-up live in src/admin/login-limit.ts.
+ */
+export const loginAttempt = pgTable(
+  'login_attempt',
+  {
+    id: serial('id').primaryKey(),
+    visitor: text('visitor').notNull(),
+    at: ts('at').notNull().defaultNow(),
+  },
+  (t) => [index('login_attempt_at_idx').on(t.at)],
+);

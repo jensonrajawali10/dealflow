@@ -267,6 +267,19 @@ describe('launchCheck', () => {
     expect(bad.detail).toContain('ADMIN_PASSWORD');
   });
 
+  it('admin login: fails when the password is shorter than 16 characters, passes at 16, never shows it', async () => {
+    const db = await createTestDb();
+    const short = 'abcdefghijklmno'; // 15 characters
+    const bad = line(await run(db, { env: { ...GOOD_ENV, ADMIN_PASSWORD: short } }), 'Admin login');
+    expect(bad.level).toBe('FAIL');
+    expect(bad.detail).toContain('at least 16 random characters');
+    expect(JSON.stringify(bad)).not.toContain(short);
+    const exact = 'abcdefghijklmnop'; // 16 characters
+    const ok = line(await run(db, { env: { ...GOOD_ENV, ADMIN_PASSWORD: exact } }), 'Admin login');
+    expect(ok.level).toBe('PASS');
+    expect(JSON.stringify(ok)).not.toContain(exact);
+  });
+
   it('model key: only says whether it is set', async () => {
     const db = await createTestDb();
     const set = line(await run(db), 'Model key');

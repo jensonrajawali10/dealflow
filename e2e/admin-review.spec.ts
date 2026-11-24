@@ -206,3 +206,23 @@ test('logging out ends the session', async ({ page }) => {
   await expect(page).toHaveURL(/\/admin\/login$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Admin sign in' })).toBeVisible();
 });
+
+test('five wrong passwords lock one visitor out, even with the right password, and other visitors still sign in', async ({ browser, page }, testInfo) => {
+  // A visitor with an address of its own, so the other tests' sign-ins do not count against it.
+  const context = await browser.newContext({ baseURL: testInfo.project.use.baseURL, extraHTTPHeaders: { 'x-forwarded-for': '203.0.113.9' } });
+  const guesser = await context.newPage();
+  await guesser.goto('/admin/login');
+  for (let i = 0; i < 5; i++) {
+    await guesser.getByLabel('Password').fill('not-the-password');
+    await guesser.getByRole('button', { name: 'Sign in' }).click();
+    await expect(guesser.getByRole('main').getByRole('alert')).toHaveText('That did not work. Check the password and try again.');
+    await expect(guesser.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+  }
+  await guesser.getByLabel('Password').fill(E2E_ADMIN_PASSWORD);
+  await guesser.getByRole('button', { name: 'Sign in' }).click();
+  await expect(guesser.getByRole('main').getByRole('alert')).toHaveText('Too many attempts. Try again in 15 minutes.');
+  await expect(guesser).toHaveURL(/\/admin\/login$/);
+  await context.close();
+  // Someone else is not locked out.
+  await logIn(page);
+});

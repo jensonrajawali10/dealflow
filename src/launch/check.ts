@@ -28,6 +28,7 @@ export type LaunchCheckOptions = {
 const FIRST_YEAR = 2012; // the scorecard starts here
 const PRICE_MAX_AGE_DAYS = 5;
 const IDS_SHOWN = 5;
+const MIN_ADMIN_PASSWORD_LENGTH = 16;
 
 const line = (name: string, level: CheckLine['level'], detail: string): CheckLine => ({ name, level, detail });
 
@@ -154,10 +155,14 @@ async function checkFixtureCases(path: string): Promise<CheckLine[]> {
   return [line('Scoring cases', 'FAIL', `only ${checked} of ${cases.length} cases were checked by a person; at least ${needed} needed`)];
 }
 
-/** The admin area is open: its password and session secret are set. The values are never printed. */
+/** The admin area is open, and its password is long enough to be hard to guess. The values are never printed. */
 async function checkAdmin(env: Record<string, string | undefined>): Promise<CheckLine[]> {
-  if (adminConfig(env) !== null) return [line('Admin login', 'PASS', 'ADMIN_PASSWORD and SESSION_SECRET are set')];
-  return [line('Admin login', 'FAIL', 'ADMIN_PASSWORD and SESSION_SECRET (at least 32 characters) must both be set; until then the admin area is closed')];
+  const config = adminConfig(env);
+  if (config === null) return [line('Admin login', 'FAIL', 'ADMIN_PASSWORD and SESSION_SECRET (at least 32 characters) must both be set; until then the admin area is closed')];
+  if (config.password.length < MIN_ADMIN_PASSWORD_LENGTH) {
+    return [line('Admin login', 'FAIL', `ADMIN_PASSWORD is too short: use at least ${MIN_ADMIN_PASSWORD_LENGTH} random characters`)];
+  }
+  return [line('Admin login', 'PASS', 'ADMIN_PASSWORD (long enough) and SESSION_SECRET are set')];
 }
 
 /** Whether the model key is set; the key itself is never printed. */

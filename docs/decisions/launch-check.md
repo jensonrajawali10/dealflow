@@ -36,7 +36,7 @@ What the three words mean:
 | Collectors | The collection jobs counted by status, and why a paused job stopped | Never. It is always a NOTE, because the backfill is expected to be in progress |
 | People list | Everyone in `config/people.yaml` is in the database, and nobody is in the database who is not in the file (members of Congress are not in the file and are left out) | The two differ. Run `npm run job:sync-people` |
 | Scoring cases | At least ten of the hand-worked scoring examples in `tests/fixtures/scoring-cases.yaml` have the initials of the person who re-derived them by hand (ideally all of them) | Fewer than ten have initials. It gives how many do |
-| Admin login | `ADMIN_PASSWORD` and `SESSION_SECRET` (at least 32 characters) are both set. It never prints them | Either is missing, or the secret is too short |
+| Admin login | `ADMIN_PASSWORD` (at least 16 characters) and `SESSION_SECRET` (at least 32 characters) are both set. It never prints them | Either is missing, the secret is too short, or the password has fewer than 16 characters |
 | Model key | Only whether `MODEL_API_KEY` is set. It never prints it | Never. It is always a NOTE |
 | Tests | With `--with-tests`: runs `npx vitest run` and reports pass or fail | The tests fail. Without the flag it is a NOTE saying "not run" |
 
@@ -94,9 +94,12 @@ Tick each when done. None of these is a code fix I can finish for you; each need
 
 ### Safety on the public site (not built yet)
 
-- [ ] **Rate limit on the admin login.** Today only the password stands in the way, and every wrong guess is free. Needs building.
 - [ ] **Rate limit or cap on the flag form.** Anyone can open unlimited flags; each one puts a call under "Under review" and stores an email address. Pick one: a captcha, a limit per visitor, or a cap on open flags per call. Then it needs building.
 - [ ] **A way to take a published call down entirely.** A reviewer can reject a draft, but nothing withdraws a call that is already public. Decide who may do it and how it shows publicly (for example "withdrawn by the reviewer"), then it needs building.
+
+### Built since
+
+- **Rate limit on the admin login** (2026-11-24). Failed sign-ins are kept in the database table `login_attempt` (a salted hash of the visitor's address, never the address). A visitor with 5 failures in the last 15 minutes, or all visitors together with 30, gets "Too many attempts. Try again in 15 minutes." without the password being checked. A right password clears that visitor's failures; rows older than 24 hours are deleted. The launch check also fails when `ADMIN_PASSWORD` has fewer than 16 characters. **Known weakness:** someone sending 30 wrong passwords every 15 minutes from many addresses can keep the sign-in page locked for everyone; that is the price of capping guessing spread over many addresses, and a long random password makes guessing pointless either way. Also, on a host that does not overwrite `x-forwarded-for`, a client can fake it to dodge the per-visitor limit; the overall limit still holds.
 
 ### The first real runs (nothing below has ever run on the real services)
 
