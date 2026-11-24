@@ -12,6 +12,7 @@
     "db:migrate": "tsx --env-file-if-exists=.env scripts/migrate.ts",
     "job:sync-people": "tsx --env-file-if-exists=.env src/jobs/sync-people.ts",
     "launch-check": "tsx --env-file-if-exists=.env scripts/launch-check.ts",
+    "check-lock": "tsx --env-file-if-exists=.env scripts/check-lock.ts",
     "job:sync-members": "tsx --env-file-if-exists=.env src/jobs/sync-members.ts",
     "job:sync-securities": "tsx --env-file-if-exists=.env src/jobs/sync-securities.ts",
     "job:import-congress": "tsx --env-file-if-exists=.env src/jobs/import-congress.ts",

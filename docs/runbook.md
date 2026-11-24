@@ -33,7 +33,7 @@ For Supabase, use the **session pooler** connection string (Project → Connect 
 
 ## First-time setup
 
-1. **Database.** Create a Supabase project. Copy the session pooler connection string, put your database password into it, and save it as `DATABASE_URL=...` in a local `.env` file in this folder. Then run `npm run db:migrate`. It should print `Migrations applied`. This is the first time the migrations run on real Postgres (tests use an in-memory stand-in), so if it fails, stop and report the error.
+1. **Database.** Create a Supabase project. Copy the session pooler connection string, put your database password into it, and save it as `DATABASE_URL=...` in a local `.env` file in this folder. Then run `npm run db:migrate`. It should print `Migrations applied`. This is the first time the migrations run on real Postgres (tests use an in-memory stand-in), so if it fails, stop and report the error. Then run `npm run check-lock`: it must print `PASS` twice and end with `0 FAIL`. If it says the second client got the lock, the connection string is the transaction pooler: use the session pooler string.
 2. **Push the code.** Create a GitHub repo and push. The scheduled jobs only run from the repo's **default branch**, so the code has to be on `main` (merge `build` into `main` first), not only on `build`.
 3. **Hosting.** In Vercel, choose Add New → Project, import the GitHub repo, and add `DATABASE_URL` under Environment Variables before the first deploy.
 4. **GitHub secrets.** In the repo: Settings → Secrets and variables → Actions → New repository secret. Add `DATABASE_URL` and `EODHD_API_KEY`.
