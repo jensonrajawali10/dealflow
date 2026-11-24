@@ -1,7 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
 import { E2E_ADMIN_PASSWORD, E2E_SESSION_SECRET } from './e2e/admin-env';
 
-const PORT = 3100;
+// E2E_PORT lets two checkouts (git worktrees) run their browser tests at the same time without sharing a port.
+const PORT = Number(process.env.E2E_PORT ?? 3100);
 
 /**
  * End-to-end tests run against `next dev` on its own PGlite folder, filled with made-up demo data. The server
