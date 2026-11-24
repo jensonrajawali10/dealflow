@@ -127,6 +127,13 @@
       "when": 1795508476966,
       "tag": "0017_call_taken_down",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1795510810650,
+      "tag": "0018_job_skipped",
+      "breakpoints": true
     }
   ]
 }

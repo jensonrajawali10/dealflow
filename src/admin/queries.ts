@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, getTableColumns, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import type { Conn } from '@/core/calls';
 import type { Db } from '../db/client';
-import { asset, call, draft, flag, job, person, source } from '../db/schema';
+import { asset, call, draft, flag, job, person, source, type SkippedUnit } from '../db/schema';
 
 /** Drafts the review queue can decide: call drafts that are pending or sampled. */
 const waiting = and(eq(draft.kind, 'call'), inArray(draft.status, ['pending', 'sampled']));
@@ -18,6 +18,8 @@ export type QueueRow = {
   mistakes: number;
   /** Why a paused job stopped, when the runner left a reason (a model, archive or discovery failure). */
   note: string | null;
+  /** The units of the job whose page search kept failing and that were skipped. */
+  skipped: SkippedUnit[];
   total: number;
   waiting: number;
   sampledTotal: number;
@@ -67,9 +69,10 @@ export async function getOverview(db: Db): Promise<Overview> {
       status: j.status,
       mistakes: j.mistakes?.length ?? 0,
       note: pauseNote(j.cursor),
+      skipped: j.skipped,
       ...(byJob.get(j.id) ?? empty),
     })),
-    importer: importer && importer.total > 0 ? { ...importer, jobId: null, feed: 'Importer drafts', year: null, day: null, status: null, mistakes: 0, note: null } : null,
+    importer: importer && importer.total > 0 ? { ...importer, jobId: null, feed: 'Importer drafts', year: null, day: null, status: null, mistakes: 0, note: null, skipped: [] } : null,
     unparsedFilings: filings.n,
   };
 }
@@ -300,4 +303,15 @@ export async function listTakenDown(db: Db): Promise<TakenDownCall[]> {
     .where(isNotNull(call.takenDownAt))
     .orderBy(desc(call.takenDownAt), desc(call.id));
   return rows.map((r) => ({ ...r, at: r.at!, reason: r.reason ?? '' }));
+}
+
+const KEYS_SHOWN = 10;
+
+/** The queue's line for a job with skipped units, or null when it has none. */
+export function skippedLine(row: Pick<QueueRow, 'feed' | 'year' | 'day' | 'skipped'>): string | null {
+  const n = row.skipped.length;
+  if (n === 0) return null;
+  const keys = row.skipped.slice(0, KEYS_SHOWN).map((s) => s.key).join(', ');
+  const more = n > KEYS_SHOWN ? ` and ${n - KEYS_SHOWN} more` : '';
+  return `${row.feed} ${row.year ?? row.day}: the page search kept failing for ${n} of its people, so they were skipped: ${keys}${more}.`;
 }

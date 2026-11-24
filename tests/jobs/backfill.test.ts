@@ -24,6 +24,31 @@ it('reads the feeds and years of the jobs to create', () => {
   });
 });
 
+it('reads --retry-skipped with a job id', () => {
+  expect(parseArgs(['--retry-skipped', '12'], NOW)).toEqual({ mode: 'retry-skipped', jobId: 12 });
+  expect(() => parseArgs(['--retry-skipped'], NOW)).toThrow('--retry-skipped needs a job id');
+  expect(() => parseArgs(['--retry-skipped', 'tv'], NOW)).toThrow('--retry-skipped needs a job id');
+  expect(() => parseArgs(['--retry-skipped', '12', '--create', '--years', '2020'], NOW)).toThrow('--retry-skipped');
+});
+
+it('says how many units a run skipped', () => {
+  const text = describeRun(
+    {
+      status: 'ran',
+      jobs: [
+        { id: 7, feed: 'tv', year: 2026, status: 'capped', requests: 1, drafts: 0, stopped: 'budget', skipped: 2 },
+        { id: 9, feed: 'ceo', year: 2026, status: 'capped', requests: 1, drafts: 0, stopped: 'budget', skipped: 1 },
+      ],
+      requests: 2,
+      drafts: 0,
+      stoppedBy: 'allowance',
+    },
+    '2026-11-15',
+    'Backfill',
+  );
+  expect(text.split('\n').at(-1)).toBe('3 units were skipped in this run because their page search kept failing for 3 days in a row.');
+});
+
 it('refuses arguments it does not understand', () => {
   expect(() => parseArgs(['--create'], NOW)).toThrow('--create needs --years');
   expect(() => parseArgs(['--create', '--years', '2011-2013'], NOW)).toThrow('2012');

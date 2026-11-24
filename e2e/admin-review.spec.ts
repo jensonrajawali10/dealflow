@@ -3,7 +3,7 @@ import { E2E_ADMIN_PASSWORD } from './admin-env';
 
 // Runs against the demo review queue from scripts/seed-demo.ts: one job (tv 2026) with four sampled drafts of Quinn Demo
 // (approve-me, reject-me, fix-me, leave-me, in that order), a clean job (strategist 2025) with one sampled and two unsampled
-// drafts of Robin Demo, one importer draft and one unparsed filing. The tests change
+// drafts of Robin Demo, one importer draft, one unparsed filing and a paused ceo 2024 job with two skipped people. The tests change
 // that queue as they go, so they run in order.
 test.describe.configure({ mode: 'serial' });
 
@@ -68,6 +68,7 @@ test('the queue shows each job with its progress and error rate, importer drafts
   await expect(job).toContainText('Waiting for review');
   await expect(row(page, 'Importer drafts')).toBeVisible();
   await expect(page.getByText('1 unparsed filing is waiting for the scan reader.')).toBeVisible();
+  await expect(page.getByText('ceo 2024: the page search kept failing for 2 of its people, so they were skipped: demo-ceo-one|2024-01-01|2024-12-31, demo-ceo-two|2024-01-01|2024-12-31.')).toBeVisible();
   await expect(page.getByRole('main').getByRole('link', { name: /^Draft \d+:/ })).toHaveCount(0);
 });
 

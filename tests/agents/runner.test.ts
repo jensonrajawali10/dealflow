@@ -4,7 +4,7 @@ import { getOverview } from '../../src/admin/queries';
 import { RequestBudget, recordUsage, usedOn } from '../../src/agents/budget';
 import type { PageRef } from '../../src/agents/extract';
 import { ModelAuthError, type ExtractionModel } from '../../src/agents/model';
-import { createJobs, PAGES_PER_BATCH, runBackfill, runJob, type RunDeps } from '../../src/agents/runner';
+import { createJobs, PAGES_PER_BATCH, retrySkipped, runBackfill, runJob, type RunDeps } from '../../src/agents/runner';
 import { HOUSE_OUTLET } from '../../src/congress/normalize';
 import { insertDraft } from '../../src/core/drafts';
 import type { PersonConfig } from '../../src/core/people';
@@ -677,4 +677,131 @@ it('with the list approved the backfill runs the person jobs as before, and says
   expect(summary.jobs.map((j) => j.id)).toEqual([jobId]);
   expect(summary.requests).toBe(2);
   expect(summary.peopleNotApproved).toBeUndefined();
+});
+
+// A search that keeps failing: skipped after three different days.
+const DAY = (n: number) => () => new Date(`2026-11-${String(n).padStart(2, '0')}T15:00:00Z`);
+const failing = (pages: PageRef[] = []) => ({ pages, errors: [{ source: 'gdelt_tv:CNBC', message: 'GDELT answered 429' }] });
+const cursorOf = async (db: Db, id: number) => (await jobRow(db, id)).cursor as Record<string, unknown>;
+
+it('a unit whose search fails is retried on the next day, with tries 1 then 2', async () => {
+  const db = await setup();
+  const [jobId] = await createJobs(db, ['tv'], [2020]);
+  const d = fakeDiscover({ [JAN]: failing() });
+  expect(await runJob(db, jobId, deps({ model: fakeModel().model, discover: d.discover, now: DAY(10) }))).toBe('capped');
+  expect(await cursorOf(db, jobId)).toMatchObject({ unit: 0, retry: true, tries: 1 });
+  expect(await runJob(db, jobId, deps({ model: fakeModel().model, discover: d.discover, now: DAY(11) }))).toBe('capped');
+  expect(await cursorOf(db, jobId)).toMatchObject({ unit: 0, retry: true, tries: 2 });
+  expect(d.calls).toEqual([JAN, JAN]);
+  expect((await jobRow(db, jobId)).skipped).toEqual([]);
+});
+
+it('two failing runs on the same New York day count as one try', async () => {
+  const db = await setup();
+  const [jobId] = await createJobs(db, ['tv'], [2020]);
+  const d = fakeDiscover({ [JAN]: failing() });
+  // 03:00 UTC on the 12th is still the 11th in New York, so these three runs are one day.
+  for (const at of ['2026-11-11T15:00:00Z', '2026-11-11T20:00:00Z', '2026-11-12T03:00:00Z']) {
+    await runJob(db, jobId, deps({ model: fakeModel().model, discover: d.discover, now: () => new Date(at) }));
+  }
+  expect(d.calls).toHaveLength(3);
+  expect(await cursorOf(db, jobId)).toMatchObject({ unit: 0, retry: true, tries: 1 });
+  expect((await jobRow(db, jobId)).skipped).toEqual([]);
+});
+
+it('on the third failing day the unit is skipped, recorded on the job with its key, note and day, and the job reads the next unit in the same run', async () => {
+  const db = await setup();
+  const [jobId] = await createJobs(db, ['tv'], [2020]);
+  const feb = clips('b', '2020-02-10', 2);
+  const d = fakeDiscover({ [JAN]: failing(), [FEB]: feb });
+  for (const n of [10, 11]) await runJob(db, jobId, deps({ model: fakeModel().model, discover: d.discover, now: DAY(n) }));
+  const m = fakeModel();
+  expect(await runJob(db, jobId, deps({ model: m.model, discover: d.discover, now: DAY(12) }))).toBe('awaiting_review');
+  expect(d.calls).toEqual([JAN, JAN, JAN, FEB, MAR]);
+  expect(m.asked).toEqual(urls(feb));
+  const row = await jobRow(db, jobId);
+  expect(row.skipped).toEqual([{ key: JAN, note: expect.stringContaining('gdelt_tv:CNBC: GDELT answered 429'), day: '2026-11-12' }]);
+  expect(row.cursor).toEqual({ unit: 3 });
+});
+
+it('a success resets tries; a failure at another unit starts its own count', async () => {
+  const db = await setup();
+  const [jobId] = await createJobs(db, ['tv'], [2020]);
+  const jan = clips('a', '2020-01-10', 1);
+  await runJob(db, jobId, deps({ model: fakeModel().model, discover: fakeDiscover({ [JAN]: failing() }).discover, now: DAY(10) }));
+  await runJob(db, jobId, deps({ model: fakeModel().model, discover: fakeDiscover({ [JAN]: failing() }).discover, now: DAY(11) }));
+  expect(await cursorOf(db, jobId)).toMatchObject({ tries: 2 });
+  // January now works; February fails: its count starts at one, not three.
+  await runJob(db, jobId, deps({ model: fakeModel().model, discover: fakeDiscover({ [JAN]: jan, [FEB]: failing() }).discover, now: DAY(12) }));
+  expect(await cursorOf(db, jobId)).toEqual({ unit: 1, key: FEB, retry: true, tries: 1, triedOn: '2026-11-12', note: expect.any(String) });
+  expect((await jobRow(db, jobId)).skipped).toEqual([]);
+});
+
+it('pages that came back before the failure are still read on the skipping run', async () => {
+  const db = await setup();
+  const [jobId] = await createJobs(db, ['tv'], [2020]);
+  const jan = clips('a', '2020-01-10', 3);
+  const first = fakeModel();
+  const d = fakeDiscover({ [JAN]: failing(jan) });
+  await runJob(db, jobId, deps({ model: first.model, discover: d.discover, now: DAY(10) }));
+  await runJob(db, jobId, deps({ model: first.model, discover: d.discover, now: DAY(11) }));
+  expect(first.asked).toEqual(urls(jan)); // read once, on the first day
+  const third = fakeDiscover({ [JAN]: failing([...jan, clip('a4', '2020-01-12')]) });
+  const m = fakeModel();
+  await runJob(db, jobId, deps({ model: m.model, discover: third.discover, now: DAY(12) }));
+  expect(m.asked).toEqual(['https://archive.org/details/CNBC_a4']);
+  expect((await jobRow(db, jobId)).skipped).toHaveLength(1);
+  expect((await pagesOf(db, jobId)).every((p) => p.done)).toBe(true);
+});
+
+it('a job with skipped units still finishes and is sampled and finalized as before', async () => {
+  const pat = { ...PAT, active_to: '2020-01-31' };
+  const db = await setup([pat]);
+  const [jobId] = await createJobs(db, ['tv'], [2020]);
+  const d = fakeDiscover({ [JAN]: failing(clips('a', '2020-01-10', 12)) });
+  let status: JobStatus = 'queued';
+  for (const n of [10, 11, 12]) status = await runJob(db, jobId, deps({ model: fakeModel().model, discover: d.discover, now: DAY(n), people: [pat] }));
+  expect(status).toBe('awaiting_review');
+  expect((await jobRow(db, jobId)).skipped).toHaveLength(1);
+  expect((await draftsOf(db, jobId)).filter((x) => x.sampled).length).toBeGreaterThan(0);
+});
+
+it('a returned job that starts over clears its skipped list', async () => {
+  const db = await setup();
+  const [jobId] = await createJobs(db, ['tv'], [2020]);
+  await db.update(job).set({ status: 'returned', skipped: [{ key: JAN, note: 'x', day: '2026-11-12' }] }).where(eq(job.id, jobId));
+  await runJob(db, jobId, deps({ model: fakeModel().model, discover: fakeDiscover({}).discover }));
+  expect((await jobRow(db, jobId)).skipped).toEqual([]);
+});
+
+it('the admin queue row carries the skipped units', async () => {
+  const db = await setup();
+  const [jobId] = await createJobs(db, ['tv'], [2020]);
+  await db.update(job).set({ skipped: [{ key: JAN, note: 'x', day: '2026-11-12' }] }).where(eq(job.id, jobId));
+  expect((await getOverview(db)).jobs[0].skipped).toEqual([{ key: JAN, note: 'x', day: '2026-11-12' }]);
+});
+
+it('--retry-skipped moves an unfinished job back to its earliest skipped unit and reads no page twice; a finished job is refused', async () => {
+  const db = await setup();
+  const [jobId] = await createJobs(db, ['tv'], [2020]);
+  const jan = clips('a', '2020-01-10', 2);
+  const feb = clips('b', '2020-02-10', 1);
+  // January keeps failing (skipped on day 12) and March fails once, so the job is still paused at March.
+  const bad = fakeDiscover({ [JAN]: failing(jan), [FEB]: feb, [MAR]: failing() });
+  const first = fakeModel();
+  for (const n of [10, 11, 12]) await runJob(db, jobId, deps({ model: first.model, discover: bad.discover, now: DAY(n) }));
+  expect(await jobRow(db, jobId)).toMatchObject({ status: 'capped', skipped: [{ key: JAN }] });
+
+  await expect(retrySkipped(db, 99999, [PAT])).rejects.toThrow('no job');
+  const [done] = await createJobs(db, ['ceo'], [2020]);
+  await db.update(job).set({ status: 'published' }).where(eq(job.id, done));
+  await expect(retrySkipped(db, done, [PAT])).rejects.toThrow('create its year again');
+
+  await retrySkipped(db, jobId, [PAT]);
+  expect(await jobRow(db, jobId)).toMatchObject({ skipped: [], cursor: { unit: 0, key: JAN, retry: true } });
+  const second = fakeModel();
+  const good = fakeDiscover({ [JAN]: jan, [FEB]: feb, [MAR]: [] });
+  expect(await runJob(db, jobId, deps({ model: second.model, discover: good.discover, now: DAY(13) }))).toBe('awaiting_review');
+  expect(good.calls[0]).toBe(JAN); // January is searched again
+  expect(second.asked).toEqual([]); // and no page is read twice
 });

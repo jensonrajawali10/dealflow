@@ -216,6 +216,9 @@ export type JobMistake = {
   collected: Record<string, unknown>;
 };
 
+/** A unit of a job that was skipped: its key, the last failure note and the New York day it was skipped. */
+export type SkippedUnit = { key: string; note: string; day: string };
+
 export const job = pgTable(
   'job',
   {
@@ -226,6 +229,8 @@ export const job = pgTable(
     status: text('status').$type<JobStatus>().notNull().default('queued'),
     cursor: jsonb('cursor'), // where a stopped collector resumes
     mistakes: jsonb('mistakes').$type<JobMistake[]>(), // the wrong spot-checked drafts of a returned job
+    // The units whose page search failed on three different days in a row and were skipped; a returned job clears it.
+    skipped: jsonb('skipped').$type<SkippedUnit[]>().notNull().default([]),
     // Requests used so far and the request cap of the job: the collector's budget counts requests, not dollars.
     // A backfill job has no cap of its own (its runs are capped by config/models.ts), so its cost_cap stays null.
     costSoFar: doublePrecision('cost_so_far').notNull().default(0),

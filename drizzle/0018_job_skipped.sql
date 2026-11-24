@@ -1,0 +1,1 @@
+ALTER TABLE "job" ADD COLUMN "skipped" jsonb DEFAULT '[]'::jsonb NOT NULL;

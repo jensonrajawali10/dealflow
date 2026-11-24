@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { connection } from 'next/server';
 import admin from '@/admin/admin.module.css';
 import { AdminHeader } from '@/admin/AdminHeader';
-import { getOverview, listWaiting, type QueueRow } from '@/admin/queries';
+import { getOverview, listWaiting, skippedLine, type QueueRow } from '@/admin/queries';
 import { reasonLabel } from '@/admin/reasons';
 import { requireAdmin } from '@/admin/session';
 import { siteDb } from '@/site/db';
@@ -65,6 +65,10 @@ export default async function ReviewQueue({ searchParams }: PageProps<'/admin/re
           </tbody>
         </table>
       </div>
+      {rows.map((row) => {
+        const line = skippedLine(row);
+        return line && <p key={`skipped-${row.jobId}`}>{line}</p>;
+      })}
       {rows.length === 0 && <p className={styles.muted}>No jobs or drafts yet.</p>}
       {overview.unparsedFilings > 0 && (
         <p className={styles.muted}>

@@ -126,6 +126,16 @@ async function checkCollectors(db: Db): Promise<CheckLine[]> {
   return [line('Collectors', 'NOTE', [`${count(jobs.length, 'job')}: ${byStatus.join(', ')}`, ...paused].join('; '))];
 }
 
+/** The units a job set aside because their page search kept failing for three days in a row. */
+async function checkSkipped(db: Db): Promise<CheckLine[]> {
+  const { jobs } = await getOverview(db);
+  const withSkips = jobs.filter((j) => j.skipped.length > 0);
+  if (withSkips.length === 0) return [line('Skipped searches', 'PASS', 'no search was skipped')];
+  const total = withSkips.reduce((sum, j) => sum + j.skipped.length, 0);
+  const where = withSkips.map((j) => `${j.feed} ${j.year ?? j.day}: ${j.skipped.length}`).join(', ');
+  return [line('Skipped searches', 'NOTE', `${count(total, 'unit')} ${total === 1 ? 'was' : 'were'} skipped because their page search kept failing for 3 days in a row (${where})`)];
+}
+
 /** Everyone in config/people.yaml is in the person table and the reverse (members of Congress are not in the file). */
 async function checkPeople(db: Db, path: string | undefined): Promise<CheckLine[]> {
   const inFile = new Set(loadPeopleConfig(path).map((p) => p.slug));
@@ -206,6 +216,7 @@ export async function launchCheck(db: Db, today: string, opts: LaunchCheckOption
     ['Prices', () => checkPrices(db, today)],
     ['Waiting for a person', () => checkWaiting(db, today)],
     ['Collectors', () => checkCollectors(db)],
+    ['Skipped searches', () => checkSkipped(db)],
     ['People list', () => checkPeople(db, opts.peoplePath)],
     ['People list approved', () => checkPeopleApproved(opts.peoplePath)],
     ['Scoring cases', () => checkFixtureCases(opts.fixturePath ?? 'tests/fixtures/scoring-cases.yaml')],

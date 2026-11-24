@@ -28,5 +28,7 @@ export function describeRun(summary: BackfillSummary, today: string, name: strin
   const skipped = summary.peopleNotApproved
     ? ['The people list is not approved yet (config/people.yaml, approved: false): tv, strategist and ceo jobs were skipped.']
     : [];
-  return [head, ...lines, ...skipped].join('\n');
+  const units = summary.jobs.reduce((sum, j) => sum + (j.skipped ?? 0), 0);
+  const searches = units > 0 ? [`${count(units, 'unit')} ${units === 1 ? 'was' : 'were'} skipped in this run because their page search kept failing for 3 days in a row.`] : [];
+  return [head, ...lines, ...searches, ...skipped].join('\n');
 }

@@ -103,6 +103,8 @@ Use this when a quote turns out to be misattributed or otherwise wrong and corre
 | Locked out of the admin sign-in ("Too many attempts") | Too many wrong passwords from your address, or 30 from anyone, in the last 15 minutes | Wait 15 minutes, or delete the rows of the table `login_attempt` |
 | A person has verdicts but no growth chart | Their price data had a corrupt row; the log names the asset | Fix or reload that asset's prices, rerun scoring |
 
+A person whose page search keeps failing no longer holds a collector job back. After 3 different days in a row of failures the job skips that person and period, lists it under the jobs table on `/admin/review` ("the page search kept failing for N of its people"), and carries on. When the news search works again, run `npm run job:backfill -- --retry-skipped <job id>` (the id is in the job's name on that page); the next run searches those units again and reads no page twice. A finished job can not be reset this way: create its year again once the search works.
+
 Two things to know about scoring:
 
 - A stock with no price for more than 10 trading days is treated as delisted from its last price. The run logs each one. If prices come back, the next run undoes it.

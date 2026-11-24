@@ -65,7 +65,7 @@ async function addCall(db: Db, personId: number, over: Partial<typeof call.$infe
 }
 
 describe('launchCheck', () => {
-  it('has the twelve checks, coverage one line per group', async () => {
+  it('has the thirteen checks, coverage one line per group', async () => {
     const db = await createTestDb();
     const lines = await run(db);
     expect(lines.map((l) => l.name)).toEqual([
@@ -78,6 +78,7 @@ describe('launchCheck', () => {
       'Prices',
       'Waiting for a person',
       'Collectors',
+      'Skipped searches',
       'People list',
       'People list approved',
       'Scoring cases',
@@ -211,6 +212,20 @@ describe('launchCheck', () => {
     expect(line(await run(db), 'Collectors').detail).toBe('2 jobs: 1 blocked_total_cap, 1 published; ceo 2024 is paused: allowance spent');
   });
 
+  it('skipped searches: passes at zero, notes the total and the jobs otherwise', async () => {
+    const db = await createTestDb();
+    expect(line(await run(db), 'Skipped searches')).toEqual({ name: 'Skipped searches', level: 'PASS', detail: 'no search was skipped' });
+    await db.insert(job).values([
+      { feed: 'tv', year: 2024, status: 'published', skipped: [{ key: 'ann|2024-01-01|2024-01-31', note: 'x', day: '2026-11-10' }] },
+      { feed: 'ceo', year: 2024, status: 'capped', skipped: [{ key: 'bob|2024-01-01|2024-12-31', note: 'y', day: '2026-11-11' }, { key: 'cy|2024-01-01|2024-12-31', note: 'z', day: '2026-11-11' }] },
+    ]);
+    expect(line(await run(db), 'Skipped searches')).toEqual({
+      name: 'Skipped searches',
+      level: 'NOTE',
+      detail: '3 units were skipped because their page search kept failing for 3 days in a row (ceo 2024: 2, tv 2024: 1)',
+    });
+  });
+
   it('people list: passes when config and table match, fails when either has someone the other lacks', async () => {
     const db = await createTestDb();
     expect(line(await run(db), 'People list').level).toBe('FAIL');
@@ -319,7 +334,7 @@ describe('launchCheck', () => {
     const l = line(lines, 'People list');
     expect(l.level).toBe('FAIL');
     expect(l.detail).toContain('ENOENT');
-    expect(lines).toHaveLength(15);
+    expect(lines).toHaveLength(16);
     expect(line(lines, 'Admin login').level).toBe('PASS');
   });
 });

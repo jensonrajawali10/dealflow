@@ -10,12 +10,13 @@ import type { Conn } from '../core/calls';
 import { loadPeopleConfig, type PersonConfig } from '../core/people';
 import type { JobStatus } from '../core/types';
 import { withAdvisoryLock, type Db } from '../db/client';
-import { draft, job, jobPage } from '../db/schema';
+import { draft, job, jobPage, type SkippedUnit } from '../db/schema';
 import { createRobotsChecker, discoverPages, type DiscoverArgs, type DiscoveryResult } from '../discovery';
 import { ceoPeriods, ceoSpec } from '../feeds/ceo';
 import { extractScannedFiling } from '../feeds/congress-scanned';
 import { strategistPeriods, strategistSpec } from '../feeds/strategist';
 import { tvPeriods, tvSpec } from '../feeds/tv';
+import { nyDate } from '../prices/calendar';
 import { finalizeJob, markSample } from '../review/sampling';
 import { RequestBudget, recordUsage, usedOn } from './budget';
 import { extractCalls, isArchiveOrg, type ExtractDeps, type FeedSpec, type PageRef } from './extract';
@@ -34,6 +35,9 @@ const PERSON_FEEDS: Record<PersonFeed, { spec: FeedSpec; periods: (year: number)
   ceo: { spec: ceoSpec, periods: ceoPeriods },
 };
 
+/** A unit whose page search has failed on this many different days in a row is skipped. */
+export const SKIP_AFTER_DAYS = 3;
+
 /** Pages handed to extractCalls at a time. Progress is saved after each batch, so a crash costs at most one batch. */
 export const PAGES_PER_BATCH = 20;
 const INSERT_CHUNK = 500;
@@ -49,9 +53,10 @@ export type Stop = 'budget' | 'rate_limited' | 'model_error' | 'archive_down' | 
  * person unit's `<slug>|<from>|<to>`, a scanned filing's `draft:<id>`), so a list that changed since (a person
  * removed, a window narrowed) is not read at the wrong index. A cursor without a key resumes at its index. `retry`
  * says discovery failed for that unit, so it is searched again. `note` says why a paused job stopped, when that is
- * not just the day's budget.
+ * not just the day's budget. `tries` is how many different New York days in a row the search failed at this unit and
+ * `triedOn` the last of them; both are dropped when the job moves on.
  */
-type Cursor = { unit: number; key?: string; retry?: true; note?: string };
+type Cursor = { unit: number; key?: string; retry?: true; note?: string; tries?: number; triedOn?: string };
 
 /**
  * What a run needs from outside; everything but the model and the budget has a working default. `fetchImpl`,
@@ -73,8 +78,8 @@ export type RunDeps = ExtractDeps & {
   stopAt?: Date;
 };
 
-type JobRun = { status: JobStatus; drafts: number; stopped: Stop | null };
-type UnitEnd = { stopped: Stop | null; note?: string; retry?: boolean };
+type JobRun = { status: JobStatus; drafts: number; stopped: Stop | null; skipped: number };
+type UnitEnd = { stopped: Stop | null; note?: string; retry?: boolean; tries?: number; triedOn?: string; skipped?: true };
 
 /** One job per feed and year, leaving the ones that exist as they are. Returns the ids of all of them, newest year first. */
 export async function createJobs(db: Db, feeds: Feed[], years: number[]): Promise<number[]> {
@@ -126,7 +131,8 @@ export function personUnits(feed: PersonFeed, when: number | string, people: Per
  *   After each batch its finished pages are marked done and the requests it made are added to cost_so_far; the
  *   cursor moves on in the same transaction as the unit's last page. A period that has not begun is passed over.
  *   When discovery fails for a source, the pages that did come back are read and the run stops there with the unit
- *   kept, to be searched again next time.
+ *   kept, to be searched again next time. When the search has failed on 3 different New York days in a row, the
+ *   unit is skipped instead: recorded in job.skipped, and the job goes on with the next unit.
  * - A congress_scanned unit is one scanned filing of the job's year (the importer's notes say "filing year YYYY"),
  *   in draft id order, read by extractScannedFiling; a filing that is no longer pending is passed over.
  * A spent budget, a rate limit, a model or archive failure, or the time limit pause the job as `capped` with its
@@ -146,7 +152,7 @@ async function collect(db: Db, jobId: number, given: RunDeps): Promise<JobRun> {
 
   const [row] = await db.select().from(job).where(eq(job.id, jobId));
   if (!row) throw new Error(`Job ${jobId} not found`);
-  if (row.status === 'published' || row.status === 'awaiting_review') return { status: row.status, drafts: 0, stopped: null };
+  if (row.status === 'published' || row.status === 'awaiting_review') return { status: row.status, drafts: 0, stopped: null, skipped: 0 };
   const feed = FEEDS.find((f) => f === row.feed);
   const when = row.year ?? row.day; // the year of a backfill job, the day of a daily one
   // A scanned-filing job is a backfill job: only the three person feeds have daily jobs.
@@ -160,6 +166,7 @@ async function collect(db: Db, jobId: number, given: RunDeps): Promise<JobRun> {
   });
 
   let drafts = 0;
+  let skippedNow = 0;
   /** The cursor that points at unit `index`, with its key; set once the units are known. */
   let cursorAt: (index: number) => Cursor = (index) => ({ unit: index });
   const people = deps.people ?? loadPeopleConfig();
@@ -171,7 +178,8 @@ async function collect(db: Db, jobId: number, given: RunDeps): Promise<JobRun> {
       .where(eq(job.id, jobId));
 
   /** Reads one person and period: finds its pages if that is still to do, then reads the ones not done. */
-  async function readPersonUnit(unit: ReturnType<typeof personUnits>[number], index: number, retry: boolean): Promise<UnitEnd> {
+  async function readPersonUnit(unit: ReturnType<typeof personUnits>[number], index: number, prev: Cursor | undefined): Promise<UnitEnd> {
+    const retry = prev?.retry === true;
     if (unit.period.from > now().toISOString().slice(0, 10)) return { stopped: null }; // the period has not begun
     const { spec } = PERSON_FEEDS[feed as PersonFeed];
     const stored = () => db.select().from(jobPage).where(and(eq(jobPage.jobId, jobId), eq(jobPage.unit, unit.key))).orderBy(asc(jobPage.id));
@@ -181,6 +189,8 @@ async function collect(db: Db, jobId: number, given: RunDeps): Promise<JobRun> {
     let pages = await stored();
     let failed = false;
     let note: string | undefined;
+    let tries = 0; // the days in a row the search failed at this unit, this run's included
+    const today = nyDate(now());
     if (pages.length === 0 || retry || pages.some(lostText)) {
       const found = await (deps.discover ?? ((args) => discoverPages(args, { fetchImpl: deps.fetchImpl, sleep: deps.sleep, now: deps.now, log })))({
         feed: spec.feed,
@@ -188,6 +198,7 @@ async function collect(db: Db, jobId: number, given: RunDeps): Promise<JobRun> {
         period: unit.period,
       });
       failed = found.errors.length > 0;
+      if (failed) tries = prev?.triedOn === today ? Math.max(prev.tries ?? 1, 1) : (prev?.tries ?? 0) + 1; // two runs on one day are one try
       if (failed) note = `Discovery failed for ${unit.key}: ${found.errors.map((e) => `${e.source}: ${e.message}`).join('; ')}`;
       if (note) log(note);
       if (found.truncated) log(`Discovery for ${unit.key} hit a source's record cap: some pages may be missing`);
@@ -207,7 +218,7 @@ async function collect(db: Db, jobId: number, given: RunDeps): Promise<JobRun> {
         // A clip the search no longer returns has no text to read.
         if (lost.length > 0) await tx.delete(jobPage).where(and(inArray(jobPage.id, lost), isNull(jobPage.text)));
         skipped = await skipReadElsewhere(tx, jobId, unit.key);
-        await setJob(tx, 0, { ...cursorAt(index), ...(failed ? { retry: true, note } : {}) });
+        await setJob(tx, 0, { ...cursorAt(index), ...(failed ? { retry: true, note, tries, triedOn: today } : {}) });
       });
       if (skipped > 0) log(`${skipped} pages of ${unit.key} were already read under another job: not read again`);
       pages = await stored();
@@ -228,10 +239,19 @@ async function collect(db: Db, jobId: number, given: RunDeps): Promise<JobRun> {
         if (finished.length > 0) await tx.update(jobPage).set({ done: true, text: null }).where(inArray(jobPage.id, finished));
         await setJob(tx, budget.used - before, unitDone ? cursorAt(index + 1) : undefined);
       });
-      if (summary.stopped) return { stopped: summary.stopped, note: summary.message ?? note, retry: failed };
+      if (summary.stopped) return { stopped: summary.stopped, note: summary.message ?? note, retry: failed, ...(failed ? { tries, triedOn: today } : {}) };
     }
     if (todo.length === 0 && !failed) await setJob(db, 0, cursorAt(index + 1)); // nothing to read: the unit is finished
-    return failed ? { stopped: 'discovery', note, retry: true } : { stopped: null };
+    if (!failed) return { stopped: null };
+    if (tries < SKIP_AFTER_DAYS) return { stopped: 'discovery', note, retry: true, tries, triedOn: today };
+    // The search has failed on three different days: what came back is read, the unit is set aside and the job goes on.
+    const entry: SkippedUnit = { key: unit.key, note: note!, day: today };
+    await db.transaction(async (tx) => {
+      await tx.update(job).set({ skipped: sql`${job.skipped} || ${JSON.stringify([entry])}::jsonb` }).where(eq(job.id, jobId));
+      await setJob(tx, 0, cursorAt(index + 1));
+    });
+    log(`Skipped ${unit.key}: the page search failed on ${SKIP_AFTER_DAYS} different days in a row`);
+    return { stopped: null, skipped: true };
   }
 
   /** Reads one scanned filing, unless it has been read (or set aside) since the job began. */
@@ -244,10 +264,10 @@ async function collect(db: Db, jobId: number, given: RunDeps): Promise<JobRun> {
     return { stopped: result.stopped, note: result.stopped === 'model_error' ? `The model failed on the scanned filing of draft ${filing.id}` : undefined };
   }
 
-  const units: { key: string; read: (index: number, retry: boolean) => Promise<UnitEnd> }[] =
+  const units: { key: string; read: (index: number, prev: Cursor | undefined) => Promise<UnitEnd> }[] =
     feed === 'congress_scanned'
       ? (await scannedFilings(db, row.year as number)).map((filing) => ({ key: `draft:${filing.id}`, read: (index: number) => readFiling(filing, index) }))
-      : personUnits(feed, when, people).map((unit) => ({ key: unit.key, read: (index: number, retry: boolean) => readPersonUnit(unit, index, retry) }));
+      : personUnits(feed, when, people).map((unit) => ({ key: unit.key, read: (index: number, prev: Cursor | undefined) => readPersonUnit(unit, index, prev) }));
   cursorAt = (index) => ({ unit: index, ...(units[index] ? { key: units[index].key } : {}) });
 
   // Resume at the saved unit. If the list has changed so that the saved key is not at the saved index, follow the
@@ -261,13 +281,22 @@ async function collect(db: Db, jobId: number, given: RunDeps): Promise<JobRun> {
   }
 
   for (let at = Math.min(start, units.length); at < units.length; at++) {
-    const retry = resumed && at === start && saved.retry === true;
-    const end: UnitEnd = deps.stopAt && now() >= deps.stopAt ? { stopped: 'time', retry } : await units[at].read(at, retry);
+    const prev = resumed && at === start ? saved : undefined; // what the last run left for this unit
+    const end: UnitEnd =
+      deps.stopAt && now() >= deps.stopAt
+        ? { stopped: 'time', retry: prev?.retry === true, tries: prev?.tries, triedOn: prev?.triedOn }
+        : await units[at].read(at, prev);
+    if (end.skipped) skippedNow++;
     if (!end.stopped) continue;
-    const cursor: Cursor = { ...cursorAt(at), ...(end.retry ? { retry: true } : {}), ...(end.note ? { note: end.note } : {}) };
+    const cursor: Cursor = {
+      ...cursorAt(at),
+      ...(end.retry ? { retry: true } : {}),
+      ...(end.tries !== undefined && end.triedOn !== undefined ? { tries: end.tries, triedOn: end.triedOn } : {}),
+      ...(end.note ? { note: end.note } : {}),
+    };
     await db.update(job).set({ status: 'capped', cursor }).where(eq(job.id, jobId));
     log(`Job ${jobId} (${feed} ${when}) paused at unit ${at + 1} of ${units.length}: ${end.stopped}`);
-    return { status: 'capped', drafts, stopped: end.stopped };
+    return { status: 'capped', drafts, stopped: end.stopped, skipped: skippedNow };
   }
 
   // Every unit is finished. One transaction: a job is never left waiting for a review that has nothing to decide.
@@ -278,7 +307,31 @@ async function collect(db: Db, jobId: number, given: RunDeps): Promise<JobRun> {
     return outcome === 'pending' ? 'awaiting_review' : outcome;
   });
   log(`Job ${jobId} (${feed} ${when}) finished its ${units.length} units: ${status}`);
-  return { status, drafts, stopped: null };
+  return { status, drafts, stopped: null, skipped: skippedNow };
+}
+
+/**
+ * Lets a job try its skipped units again (npm run job:backfill -- --retry-skipped <id>): clears its skipped list and
+ * moves its cursor back to the earliest skipped unit, marked to be searched again and without a count of failed days.
+ * Pages already read stay read, so none is read twice. Only a job that is not finished can do this. Returns how many
+ * skipped units it cleared.
+ */
+export async function retrySkipped(db: Db, jobId: number, people: PersonConfig[] = loadPeopleConfig()): Promise<number> {
+  const [row] = await db.select().from(job).where(eq(job.id, jobId));
+  if (!row) throw new Error(`There is no job ${jobId}`);
+  if (!(['queued', 'running', 'capped', 'returned'] as JobStatus[]).includes(row.status)) {
+    throw new Error(`Job ${jobId} is finished, so its skipped units can not be tried again: create its year again once the search works`);
+  }
+  if (row.skipped.length === 0) throw new Error(`Job ${jobId} has no skipped units`);
+  const units = personUnits(row.feed as PersonFeed, (row.year ?? row.day)!, people);
+  const found = row.skipped.map((s) => units.findIndex((u) => u.key === s.key)).filter((i) => i >= 0);
+  const set: Partial<typeof job.$inferInsert> = { skipped: [] };
+  if (found.length > 0) {
+    const at = Math.min(...found);
+    set.cursor = { unit: at, key: units[at].key, retry: true } satisfies Cursor;
+  }
+  await db.update(job).set(set).where(eq(job.id, jobId));
+  return row.skipped.length;
 }
 
 /**
@@ -300,6 +353,7 @@ async function startOver(tx: Conn, jobId: number, feed: Feed): Promise<void> {
   // any more (the other job was sent back, or only skipped it) is read.
   await tx.update(jobPage).set({ done: false, skipped: false }).where(eq(jobPage.jobId, jobId));
   await skipReadElsewhere(tx, jobId);
+  await tx.update(job).set({ skipped: [] }).where(eq(job.id, jobId)); // every unit is searched again
   if (feed === 'congress_scanned') await reopenFilings(tx, jobId);
   await tx
     .update(draft)
@@ -412,7 +466,7 @@ export type BackfillSummary =
   | {
       status: 'ran';
       /** The jobs this run worked on, in order, with what each used and where it stands. A daily job has a day, a backfill job a year. */
-      jobs: { id: number; feed: string; year: number | null; day?: string | null; status: JobStatus; requests: number; drafts: number; stopped: Stop | null }[];
+      jobs: { id: number; feed: string; year: number | null; day?: string | null; status: JobStatus; requests: number; drafts: number; stopped: Stop | null; skipped?: number }[];
       requests: number;
       drafts: number;
       /** Why the run ended: nothing left to do, the day's allowance, the time limit, or a failure outside that would hit every job. */
@@ -475,7 +529,7 @@ export async function runQueue(db: Db, today: string, deps: BackfillDeps, plan: 
         await recordUsage(db, today, budget.used); // also when the job threw: the requests were made
       }
       left -= budget.used;
-      summary.jobs.push({ id: next.id, feed: next.feed, year: next.year, day: next.day, status: run.status, requests: budget.used, drafts: run.drafts, stopped: run.stopped });
+      summary.jobs.push({ id: next.id, feed: next.feed, year: next.year, day: next.day, status: run.status, requests: budget.used, drafts: run.drafts, stopped: run.stopped, skipped: run.skipped });
       summary.requests += budget.used;
       summary.drafts += run.drafts;
       const fatal = ENDS_THE_RUN.find((stop) => stop === run.stopped);

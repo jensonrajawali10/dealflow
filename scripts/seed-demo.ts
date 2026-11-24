@@ -9,7 +9,7 @@
  * It also loads a review queue for the admin pages: one demo job, waiting for review, with sampled drafts of Quinn Demo
  * (a made-up member of Congress, so the review publishes without being on config/people.yaml); a second, clean job with
  * one sampled draft and two unsampled ones of Robin Demo, which publish when the sample is judged; importer drafts and
- * an unparsed filing. For the claims and flags pages it adds Avery Demo (a made-up CEO, left out of the scorer's tables
+ * an unparsed filing, and a paused ceo 2024 job that skipped two people whose page search kept failing. For the claims and flags pages it adds Avery Demo (a made-up CEO, left out of the scorer's tables
  * so the boards stay as they are): two claims past their deadline with no result, one claim still before its deadline,
  * and flags on three other claims (two open, one dismissed).
  *
@@ -565,6 +565,16 @@ async function seedReviewQueue(db: Db, motorsId: number) {
     cleanIds.push(await insertDraft(db, { ...clean, ...quote(name, day), confidence, direction: 'bullish', madeAt: when(day) }));
   }
   await db.update(draft).set({ status: 'sampled', sampled: true }).where(eq(draft.id, cleanIds[0]));
+  // A paused job that set aside two people whose page search kept failing (it has no drafts, so nothing is waiting).
+  await db.insert(job).values({
+    feed: 'ceo',
+    year: 2024,
+    status: 'capped',
+    skipped: [
+      { key: 'demo-ceo-one|2024-01-01|2024-12-31', note: 'Discovery failed: gdelt_tv: GDELT answered 429', day: '2026-11-20' },
+      { key: 'demo-ceo-two|2024-01-01|2024-12-31', note: 'Discovery failed: gdelt_tv: GDELT answered 429', day: '2026-11-21' },
+    ],
+  });
   // Drafts the Congress importer set aside belong to no job; filings only the scan reader can read are not reviewable.
   await insertDraft(db, { ...base, ...quote('importer-draft', '2026-10-09'), jobId: undefined, direction: 'bullish', madeAt: when('2026-10-09'), reason: 'unresolved_asset' });
   await insertDraft(db, { feed: 'congress', kind: 'unparsed_filing', confidence: 'low', reason: 'scanned_filing', sourceUrl: 'https://example.com/demo/review/scan' });
