@@ -121,5 +121,5 @@ Tick each when done. None of these is a code fix I can finish for you; each need
 
 ### Measure once real data is in
 
-- [ ] **Person pages.** A page loads every daily price for every asset the person traded, per visit. For a member of Congress with hundreds of tickers that is hundreds of thousands of rows. Open the biggest person page, time it, and thin the chart (for example weekly prices beyond a year) if it is slow.
+- [ ] **Person pages.** The database already thins the prices (daily for the last year, weekly before) and the page draws at most 30 charts. Once real data is in, open the biggest person page and time it.
 - [ ] **The nightly scoring job.** After the Congress backfill it runs as two steps, "Load prices" and "Score", each with a 25-minute limit inside a 60-minute job limit. Run it once with the full data and read how long each step takes and how much memory it uses; scoring may still need to work in chunks and get a longer limit.

@@ -1,5 +1,5 @@
-import { format, parseISO, subMonths } from 'date-fns';
-import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, isNull, max, min, or, type SQL, sql } from 'drizzle-orm';
+import { format, parseISO, subDays, subMonths } from 'date-fns';
+import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, max, min, or, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import {
   asset,
@@ -68,7 +68,14 @@ export type CallView = {
 /** A raw close (`close`, as price charts show it). */
 export type PricePoint = { date: string; close: number };
 /** A person's calls on one asset, newest first, with the asset's prices for its chart. Claims have no asset. */
-export type ThreadView = { asset: AssetView | null; calls: CallView[]; prices: PricePoint[] };
+export type ThreadView = {
+  asset: AssetView | null;
+  calls: CallView[];
+  /** Thinned (see loadChartPrices); empty for a thread without a chart. */
+  prices: PricePoint[];
+  /** Whether the page draws a chart for it: one of the CHART_LIMIT asset threads with the most recent calls. */
+  charted: boolean;
+};
 export type PersonPage = {
   person: PersonView;
   /** Null until the scorer has written the person's row. */
@@ -128,6 +135,10 @@ export type FlagResult =
 const LATEST_CALLS = 5;
 /** A thread's price chart starts this many months before its first call. */
 const CHART_LEAD_MONTHS = 1;
+/** A person page draws price charts for this many asset threads: the ones with the most recent calls. */
+export const CHART_LIMIT = 30;
+/** Charts show every trading day of this many recent days; before that, the last trading day of each week. */
+const DAILY_DAYS = 365;
 /** The caps on the public flag form. All the numbers are here and nowhere else. */
 export const FLAG_LIMIT = {
   /** Open flags on one call; a further flag is not stored. */
@@ -149,7 +160,7 @@ const MAX_ROW_ID = 2_147_483_647;
 const isRowId = (id: unknown): id is number => Number.isInteger(id) && (id as number) > 0 && (id as number) <= MAX_ROW_ID;
 
 /** Everything the person page shows, or null for an unknown slug. */
-export async function getPersonPage(db: Db, slug: string): Promise<PersonPage | null> {
+export async function getPersonPage(db: Db, slug: string, today: string = nyDate(new Date())): Promise<PersonPage | null> {
   const [p] = await db.select().from(person).where(eq(person.slug, slug));
   if (!p) return null;
   const [stats] = await db.select().from(personStats).where(eq(personStats.personId, p.id));
@@ -169,11 +180,11 @@ export async function getPersonPage(db: Db, slug: string): Promise<PersonPage | 
   const threads = new Map<number | null, ThreadView>();
   for (const v of views) {
     const key = v.asset?.id ?? null;
-    const thread = threads.get(key) ?? { asset: v.asset, calls: [], prices: [] };
+    const thread = threads.get(key) ?? { asset: v.asset, calls: [], prices: [], charted: false };
     thread.calls.push(v);
     threads.set(key, thread);
   }
-  await attachPrices(db, [...threads.values()]);
+  await attachPrices(db, [...threads.values()], today);
   return {
     person: p,
     stats: stats ?? null,
@@ -491,25 +502,74 @@ function verdictOf(c: CallRow, o: OutcomeRow | null): VerdictView {
   return { verdict: c.status, rule: null, reason: null };
 }
 
-/** Fills each asset thread's raw closes, from a month before its first call to the latest close. */
-async function attachPrices(db: Db, threads: ThreadView[]): Promise<void> {
-  const starts = new Map<number, string>();
-  for (const t of threads) {
-    if (!t.asset) continue;
-    const first = t.calls.reduce((min, v) => (callDay(v.call) < min ? callDay(v.call) : min), callDay(t.calls[0].call));
-    starts.set(t.asset.id, format(subMonths(parseISO(first), CHART_LEAD_MONTHS), 'yyyy-MM-dd'));
-  }
-  if (starts.size === 0) return;
-  const from = [...starts.values()].reduce((min, d) => (d < min ? d : min));
-  const rows = await db
-    .select({ assetId: prices.assetId, date: prices.date, close: prices.close })
-    .from(prices)
-    .where(and(inArray(prices.assetId, [...starts.keys()]), gte(prices.date, from)))
-    .orderBy(asc(prices.assetId), asc(prices.date));
-  const byAsset = new Map(threads.filter((t) => t.asset).map((t) => [t.asset!.id, t.prices]));
-  for (const r of rows) {
-    if (r.date >= starts.get(r.assetId)!) byAsset.get(r.assetId)!.push({ date: r.date, close: r.close });
-  }
+/**
+ * Marks the CHART_LIMIT asset threads with the most recent calls (`threads` is newest first) and fills their raw
+ * closes, from a month before the first call, thinned by the database (loadChartPrices). Other threads get no prices.
+ */
+async function attachPrices(db: Db, threads: ThreadView[], today: string): Promise<void> {
+  const charted = threads.filter((t) => t.asset).slice(0, CHART_LIMIT);
+  if (charted.length === 0) return;
+  const specs = charted.map((t) => {
+    const days = t.calls.map((v) => callDay(v.call));
+    const first = days.reduce((min, d) => (d < min ? d : min));
+    return { assetId: t.asset!.id, start: format(subMonths(parseISO(first), CHART_LEAD_MONTHS), 'yyyy-MM-dd'), days };
+  });
+  const byAsset = new Map(charted.map((t) => [t.asset!.id, t]));
+  for (const t of charted) t.charted = true;
+  for (const r of await loadChartPrices(db, specs, today)) byAsset.get(r.assetId)!.prices.push({ date: r.date, close: r.close });
+}
+
+/**
+ * The closes a chart needs, thinned in SQL so the rest never leave the database. For each thread, from its `start`:
+ * every day in the last DAILY_DAYS days; before that, the last trading day of each week; always the first and the
+ * latest row; and, for each call day in `days`, the row on or before it (where the call's marker sits) and the next
+ * trading day after it (the entry day). Rows come back by asset, then date.
+ */
+export async function loadChartPrices(
+  db: Db,
+  threads: { assetId: number; start: string; days: string[] }[],
+  today: string,
+): Promise<{ assetId: number; date: string; close: number }[]> {
+  if (threads.length === 0) return [];
+  const starts = JSON.stringify(threads.map((t) => ({ asset_id: t.assetId, start: t.start })));
+  const callDays = JSON.stringify(threads.flatMap((t) => t.days.map((day) => ({ asset_id: t.assetId, day }))));
+  const dailyFrom = format(subDays(parseISO(today), DAILY_DAYS), 'yyyy-MM-dd');
+  const result = await db.execute(sql`
+    with spec as (
+      select s.asset_id, s.start::date as start
+      from jsonb_to_recordset(${starts}::jsonb) as s(asset_id int, start text)
+    ), ranked as (
+      select p.asset_id, p.date, p.close,
+        row_number() over (partition by p.asset_id order by p.date) as from_first,
+        row_number() over (partition by p.asset_id order by p.date desc) as from_last,
+        row_number() over (partition by p.asset_id, date_trunc('week', p.date) order by p.date desc) as in_week
+      from ${prices} p
+      join spec s on s.asset_id = p.asset_id and p.date >= s.start
+    ), marks as (
+      select c.asset_id, c.day::date as day, s.start
+      from jsonb_to_recordset(${callDays}::jsonb) as c(asset_id int, day text)
+      join spec s on s.asset_id = c.asset_id
+    ), at_calls as (
+      select m.asset_id, (
+        select p.date from ${prices} p
+        where p.asset_id = m.asset_id and p.date >= m.start and p.date <= m.day
+        order by p.date desc limit 1
+      ) as date from marks m
+      union
+      select m.asset_id, (
+        select p.date from ${prices} p
+        where p.asset_id = m.asset_id and p.date > m.day
+        order by p.date limit 1
+      ) as date from marks m
+    )
+    select r.asset_id as "assetId", r.date::text as date, r.close
+    from ranked r
+    where r.date > ${dailyFrom}::date
+      or r.in_week = 1 or r.from_first = 1 or r.from_last = 1
+      or exists (select 1 from at_calls a where a.asset_id = r.asset_id and a.date = r.date)
+    order by r.asset_id, r.date`);
+  const rows = (Array.isArray(result) ? result : result.rows) as { assetId: number; date: string; close: number }[];
+  return rows.map((r) => ({ assetId: Number(r.assetId), date: r.date, close: Number(r.close) }));
 }
 
 /** The day a call is placed on a chart: a trade's trade date, any other call's New York date. */

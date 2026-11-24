@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { connection } from 'next/server';
-import { cache } from 'react';
+import { cache, Fragment } from 'react';
 import { CallCard } from '@/site/components/CallCard';
 import { CallRow } from '@/site/components/CallRow';
 import { GrowthChart } from '@/site/components/GrowthChart';
@@ -10,7 +10,7 @@ import { StatTiles } from '@/site/components/StatTiles';
 import { ThreadChart } from '@/site/components/ThreadChart';
 import { siteDb } from '@/site/db';
 import { assetTitle, groupText, initials } from '@/site/display';
-import { getPersonPage, type ThreadView } from '@/site/queries';
+import { CHART_LIMIT, getPersonPage, type ThreadView } from '@/site/queries';
 import styles from '@/site/site.module.css';
 
 /** Reads the database on every request (connection(), ruling R10a); once per request for the page and its title. */
@@ -70,8 +70,13 @@ export default async function PersonPage({ params }: PageProps<'/people/[slug]'>
       {threads.length > 0 && (
         <section aria-labelledby="threads">
           <h2 id="threads">Calls by asset</h2>
-          {threads.map((thread) => (
-            <Thread key={thread.asset?.id ?? 'claims'} thread={thread} />
+          {threads.map((thread, i) => (
+            <Fragment key={thread.asset?.id ?? 'claims'}>
+              {thread.asset && !thread.charted && threads.slice(0, i).every((t) => !t.asset || t.charted) && (
+                <p className={styles.muted}>Price charts are shown for the {CHART_LIMIT} holdings with the most recent calls.</p>
+              )}
+              <Thread thread={thread} />
+            </Fragment>
           ))}
         </section>
       )}
@@ -87,7 +92,7 @@ function Thread({ thread }: { thread: ThreadView }) {
       <h3 id={id}>
         {thread.asset ? <Link href={`/assets/${thread.asset.id}`}>{assetTitle(thread.asset)}</Link> : 'Claims'}
       </h3>
-      {thread.asset && <ThreadChart asset={thread.asset} prices={thread.prices} calls={thread.calls} />}
+      {thread.asset && thread.charted && <ThreadChart asset={thread.asset} prices={thread.prices} calls={thread.calls} />}
       <ol className={styles.cards}>
         {thread.calls.map((view) => (
           <li key={view.call.id}>
