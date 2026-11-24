@@ -17,7 +17,7 @@ concurrency:
 jobs:
   score:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -29,7 +29,15 @@ jobs:
       - run: npm run db:migrate
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-      - run: npm run job:load-prices && npm run job:score-all
+      # Each step has its own limit; scoring starts only if the price step succeeded.
+      - name: Load prices
+        run: npm run job:load-prices
+        timeout-minutes: 25
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           EODHD_API_KEY: ${{ secrets.EODHD_API_KEY }}
+      - name: Score
+        run: npm run job:score-all
+        timeout-minutes: 25
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}

@@ -47,7 +47,7 @@ For Supabase, use the **session pooler** connection string (Project → Connect 
 
 | Workflow | When | What it does |
 |---|---|---|
-| Nightly scoring (`.github/workflows/nightly.yml`) | Monday to Friday, 23:30 UTC | Applies new migrations, loads the day's prices, rescores every call, rebuilds every portfolio and leaderboard number |
+| Nightly scoring (`.github/workflows/nightly.yml`) | Monday to Friday, 23:30 UTC | Applies new migrations, loads the day's prices (step "Load prices", 25-minute limit), then rescores every call and rebuilds every portfolio and leaderboard number (step "Score", 25-minute limit, runs only if the prices step succeeded). The whole run stops after 60 minutes |
 | Congress import (`.github/workflows/congress.yml`) | Daily, 12:00 UTC | Applies new migrations, refreshes the members of Congress and the list of US stocks and ETFs, then imports the House filings of the last 14 days |
 | Link check (`.github/workflows/links.yml`) | Daily, 06:00 UTC | Checks every source link. A broken one makes the site show the archived copy |
 
