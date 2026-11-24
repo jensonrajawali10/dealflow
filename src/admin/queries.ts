@@ -221,7 +221,7 @@ export type OpenFlag = {
   summary: string;
 };
 
-/** Open flags, oldest first, each with the call it is about. */
+/** Open flags on calls that are up, oldest first, each with the call it is about. */
 export async function listOpenFlags(db: Db): Promise<OpenFlag[]> {
   const rows = await db
     .select({ flag: flagColumns, call, personName: person.name, assetName: asset.name })
@@ -229,7 +229,7 @@ export async function listOpenFlags(db: Db): Promise<OpenFlag[]> {
     .innerJoin(call, eq(call.id, flag.callId))
     .innerJoin(person, eq(person.id, call.personId))
     .leftJoin(asset, eq(asset.id, call.assetId))
-    .where(eq(flag.status, 'open'))
+    .where(and(eq(flag.status, 'open'), isNull(call.takenDownAt))) // a flag that slipped in after a take-down waits for a put-back
     .orderBy(asc(flag.id));
   return rows.map((r) => ({
     flagId: r.flag.id,

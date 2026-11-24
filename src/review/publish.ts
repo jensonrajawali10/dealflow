@@ -9,6 +9,8 @@ import type { CallType } from '../core/types';
 const MERGE_WINDOW_MS = 3 * 24 * 3_600_000;
 /** Types whose drafts are merged with an existing call. Trades never are: two identical filing rows are two trades. */
 const MERGED_TYPES: readonly CallType[] = ['stance', 'target', 'claim'];
+/** What a draft is told when it matches a call a reviewer took down. */
+const TAKEN_DOWN_NOTE = 'Matches a call that was taken down; not published';
 const EARLIER_SOURCE_REASON = 'Earlier source found';
 const MERGED_MOVED_REASON = 'Deadline moved by a later statement (merged source)';
 
@@ -35,10 +37,12 @@ type SourceRow = typeof source.$inferSelect;
  * source moves the call to its date and source through updateCall. A merged claim draft that moved the deadline
  * sets that flag on the call (ruling R3-32); both updates run the deadline rule. A target without a value or
  * deadline and a claim without a topic or deadline match nothing. A trade draft is never merged, but one whose
- * external id is already a call returns that call. Sets the draft to `published` with the call's id.
+ * external id is already a call returns that call. A draft whose match is a call a reviewer took down publishes
+ * nothing and changes nothing on that call: it is set to `discarded` (with a note) and the result says
+ * `intoTakenDown: true`. Otherwise sets the draft to `published` with the call's id.
  * Throws, writing nothing, on an unknown or unpublishable draft, an unlisted person or a missing field.
  */
-export async function publishDraft(db: Db | Conn, draftId: number, people?: PersonConfig[]): Promise<{ callId: number; merged: boolean }> {
+export async function publishDraft(db: Db | Conn, draftId: number, people?: PersonConfig[]): Promise<{ callId: number; merged: boolean; intoTakenDown?: true }> {
   const conn: Conn = db;
   return conn.transaction(async (tx) => {
     // Serializes with every other call write, so two drafts of one call can't both insert, and the status read below is final.
@@ -54,7 +58,13 @@ export async function publishDraft(db: Db | Conn, draftId: number, people?: Pers
     const newCall = { ...fields, source: sourceOf(src) } as NewCall;
 
     const existing = await findExisting(tx, newCall);
-    let result: { callId: number; merged: boolean };
+    let result: { callId: number; merged: boolean; intoTakenDown?: true };
+    if (existing !== null && existing.takenDown) {
+      // Nothing writes into a taken-down call, and nothing new is published: the draft is set aside with a note.
+      const agentNotes = [row.agentNotes, TAKEN_DOWN_NOTE].filter(Boolean).join(' ');
+      await tx.update(draft).set({ status: 'discarded', callId: existing.id, agentNotes }).where(eq(draft.id, draftId));
+      return { callId: existing.id, merged: true, intoTakenDown: true };
+    }
     if (existing === null) {
       result = { callId: await insertCall(tx, newCall), merged: false };
     } else {
@@ -149,15 +159,15 @@ const sameOrNull = <T>(col: Parameters<typeof eq>[0], v: T | undefined): SQL | u
 async function findExisting(
   tx: Conn,
   c: NewCall,
-): Promise<{ id: number; sourcePublishedAt: Date | null; deadlineMoved: boolean } | null> {
+): Promise<{ id: number; sourcePublishedAt: Date | null; deadlineMoved: boolean; takenDown: boolean } | null> {
   if (c.type === 'trade') {
     if (c.externalId === undefined) return null;
     const [taken] = await tx
-      .select({ id: call.id, deadlineMoved: call.deadlineMoved })
+      .select({ id: call.id, deadlineMoved: call.deadlineMoved, takenDownAt: call.takenDownAt })
       .from(call)
       .where(eq(call.externalId, c.externalId))
       .limit(1);
-    return taken ? { ...taken, sourcePublishedAt: null } : null;
+    return taken ? { id: taken.id, deadlineMoved: taken.deadlineMoved, sourcePublishedAt: null, takenDown: taken.takenDownAt !== null } : null;
   }
   if (!MERGED_TYPES.includes(c.type)) return null;
   let same: SQL | undefined;
@@ -170,7 +180,7 @@ async function findExisting(
     same = and(eq(call.claimTopic, c.claimTopic), eq(call.deadline, c.deadline));
   }
   const near = await tx
-    .select({ id: call.id, madeAt: call.madeAt, sourcePublishedAt: source.publishedAt, deadlineMoved: call.deadlineMoved })
+    .select({ id: call.id, madeAt: call.madeAt, sourcePublishedAt: source.publishedAt, deadlineMoved: call.deadlineMoved, takenDownAt: call.takenDownAt })
     .from(call)
     .leftJoin(source, eq(call.sourceId, source.id))
     .where(
@@ -185,5 +195,6 @@ async function findExisting(
     );
   const apart = (m: Date) => Math.abs(m.getTime() - c.madeAt.getTime());
   near.sort((a, b) => apart(a.madeAt) - apart(b.madeAt) || a.id - b.id);
-  return near[0] ?? null;
+  const best = near[0];
+  return best ? { id: best.id, sourcePublishedAt: best.sourcePublishedAt, deadlineMoved: best.deadlineMoved, takenDown: best.takenDownAt !== null } : null;
 }

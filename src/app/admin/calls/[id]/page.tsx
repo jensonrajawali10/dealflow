@@ -27,7 +27,8 @@ export default async function AdminCall({ params, searchParams }: PageProps<'/ad
   const detail = /^[1-9]\d{0,8}$/.test(id) ? await getAdminCall(siteDb(), Number(id)) : null;
   if (!detail) notFound();
   const { call, source } = detail;
-  const result = RESULTS[String((await searchParams).result ?? '')];
+  const key = String((await searchParams).result ?? '');
+  const result = Object.hasOwn(RESULTS, key) ? RESULTS[key] : undefined;
   const sourceHref = safeHref(source?.url);
   const archivedHref = safeHref(source?.archivedUrl);
 

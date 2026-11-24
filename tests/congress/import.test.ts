@@ -4,7 +4,7 @@ import { asc, eq, sql } from 'drizzle-orm';
 import { strFromU8, strToU8, zipSync } from 'fflate';
 import { expect, it, vi } from 'vitest';
 import { parseHousePtr } from '../../src/congress/house';
-import { takeDownCall } from '../../src/core/calls';
+import { insertCall, takeDownCall } from '../../src/core/calls';
 import { importCongress, type ImportDeps, type ImportSummary } from '../../src/congress/import';
 import type { ParsedFiling } from '../../src/congress/types';
 import type { Db } from '../../src/db/client';
@@ -944,4 +944,87 @@ it('a row whose external id is a taken-down call inserts nothing on a rerun', as
   expect(await stored(db)).toEqual(first);
   expect(first.calls).toHaveLength(3);
   expect(site.archive).not.toHaveBeenCalled();
+});
+
+it('an amended row whose only match is a taken-down call becomes a draft and changes nothing', async () => {
+  const { db } = await setup();
+  const site = clerk(
+    [
+      { docId: '20030001', year: 2024, filingDate: '2024-06-05' },
+      { docId: '20030002', year: 2024, filingDate: '2024-07-01' },
+    ],
+    {
+      '20030001': filingOf([{}]),
+      '20030002': filingOf([{ status: 'amended', amountRange: '$15,001 - $50,000', rowText: 'Apple Inc. (AAPL) [ST] P 05/14/2024 06/03/2024 $15,001 - $50,000' }]),
+    },
+  );
+  await importCongress(db, { from: '2024-06-01', to: '2024-06-30' }, site.deps);
+  const [apple] = await db.select().from(call);
+  await takeDownCall(db, apple.id, 'Wrong filer.');
+  const before = await stored(db);
+
+  expect(await importCongress(db, { from: '2024-07-01', to: '2024-07-31' }, site.deps)).toEqual(
+    summary({ filings: 1, drafts: 1, draftReasons: { matches_taken_down_call: 1 } }),
+  );
+  const after = await stored(db);
+  expect(after.calls).toEqual(before.calls); // no new call, and the taken-down one is as it was
+  expect(after.changes).toEqual(before.changes);
+  expect(after.sources.slice(0, before.sources.length)).toEqual(before.sources);
+  expect(after.drafts).toMatchObject([{ reason: 'matches_taken_down_call', externalId: 'house:20030002:0', status: 'pending' }]);
+});
+
+it('a deleted row whose only match is a taken-down call becomes a draft and withdraws nothing', async () => {
+  const { db } = await setup();
+  const site = clerk(
+    [
+      { docId: '20018175', year: 2021, filingDate: '2021-02-13' },
+      { docId: '20021509', year: 2022, filingDate: '2022-08-13' }, // the saved filing: one Deleted Abbott purchase
+    ],
+    { '20018175': filingOf([ABT_BUY]) },
+  );
+  await importCongress(db, { from: '2021-01-01', to: '2021-12-31' }, site.deps);
+  const [abbott] = await db.select().from(call);
+  await takeDownCall(db, abbott.id, 'Wrong filer.');
+  const before = await stored(db);
+
+  expect(await importCongress(db, { from: '2022-01-01', to: '2022-12-31' }, site.deps)).toEqual(
+    summary({ filings: 1, drafts: 1, draftReasons: { matches_taken_down_call: 1 } }),
+  );
+  const after = await stored(db);
+  expect(after.calls).toEqual(before.calls);
+  expect(after.changes).toEqual(before.changes);
+  expect(after.drafts).toMatchObject([{ reason: 'matches_taken_down_call', externalId: 'house:20021509:0' }]);
+});
+
+it('row by row: a pending row whose external id is a taken-down call inserts nothing, and the other rows are imported', async () => {
+  const { db, member, assets } = await setup();
+  const site = clerk([{ docId: '20030001', year: 2024, filingDate: '2024-06-05' }], {
+    '20030001': filingOf([{}, NWHR_BUY, NWHR_BUY]), // rows 1 and 2 wait for an unknown ticker
+  });
+  expect(await importCongress(db, Y2024, site.deps)).toEqual(
+    summary({ filings: 1, calls: 1, drafts: 2, draftReasons: { unresolved_asset: 2 } }),
+  );
+  // Row 1 became a call by another route, and a reviewer took it down.
+  const downId = await insertCall(db, {
+    personId: member.id,
+    assetId: assets.AAPL,
+    type: 'trade',
+    direction: 'bullish',
+    madeAt: noon('2024-05-14'),
+    tradeDate: '2024-05-14',
+    externalId: 'house:20030001:1',
+    source: { url: pdfUrl(2024, '20030001'), archivedUrl: snapshot(pdfUrl(2024, '20030001')), outlet: OUTLET, publishedAt: noon('2024-06-05'), excerpt: 'Nowhere Holdings (NWHR) [ST] P 05/14/2024 06/03/2024 $1,001 - $15,000' },
+  });
+  await takeDownCall(db, downId, 'Wrong filer.');
+  const before = await stored(db);
+  await addStock(db, 'NWHR');
+
+  expect(await importCongress(db, Y2024, site.deps)).toEqual(summary({ filings: 1, retried: 1, calls: 1, draftsResolved: 1 }));
+  const after = await stored(db);
+  expect(after.calls.map((c) => c.externalId)).toEqual(['house:20030001:0', 'house:20030001:1', 'house:20030001:2']);
+  expect(after.calls[1]).toEqual(before.calls[1]); // the taken-down call is as it was
+  expect(after.drafts.map((d) => [d.externalId, d.status])).toEqual([
+    ['house:20030001:1', 'pending'], // left for a person
+    ['house:20030001:2', 'discarded'],
+  ]);
 });

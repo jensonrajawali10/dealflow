@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Page } from '@playwright/test';
 import { E2E_ADMIN_PASSWORD } from './admin-env';
 
 // Takes one demo call down and puts it back: Sam Demo's year-end target (scripts/seed-demo.ts, call "samLate"), which no
@@ -11,6 +11,24 @@ const REASON = 'The quote is from a different strategist.';
 const BACK_REASON = 'The source confirms the quote after all.';
 
 let callPath = '';
+
+/** Puts the demo call back if a failed test left it down, so the rest of the suite sees it as the seed made it. */
+test.afterAll(async ({ browser }: { browser: Browser }) => {
+  if (callPath === '') return;
+  const page = await browser.newPage();
+  try {
+    await logIn(page);
+    await page.goto(`/admin${callPath}`);
+    const putBack = page.getByRole('button', { name: 'Put this call back' });
+    if (await putBack.isVisible()) {
+      await page.getByLabel(/^Why it is going back/).fill('Clean-up after the browser test.');
+      await putBack.click();
+      await expect(page).toHaveURL(/[?]result=up$/);
+    }
+  } finally {
+    await page.close();
+  }
+});
 
 async function logIn(page: Page) {
   await page.goto('/admin/login');
@@ -125,6 +143,9 @@ test('putting it back needs a reason and returns the call to its person page', a
   await expect(page).toHaveURL(/\?result=up$/);
   await expect(main.getByRole('status')).toContainText('The call is back on the site.');
   await expect(main.getByText('State: published')).toBeVisible();
+  // A made-up result word shows nothing, not a property of every object.
+  await page.goto(`/admin${callPath}?result=constructor`);
+  await expect(main.getByRole('status')).toHaveCount(0);
 
   await page.goto(callPath);
   await expect(page.getByRole('main').getByText(QUOTE)).toBeVisible();

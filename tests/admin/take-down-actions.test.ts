@@ -2,9 +2,10 @@ import { eq } from 'drizzle-orm';
 import { sealData } from 'iron-session';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseCallRef } from '../../src/admin/call-ref';
-import { getAdminCall, listTakenDown } from '../../src/admin/queries';
+import { putBack, resolveClaim, takeDown, upholdFlag } from '../../src/admin/actions';
+import { getAdminCall, listOpenClaims, listOpenFlags, listTakenDown } from '../../src/admin/queries';
 import { insertCall } from '../../src/core/calls';
-import { call, changeLog, person } from '../../src/db/schema';
+import { asset, call, changeLog, flag, person } from '../../src/db/schema';
 import { createTestDb } from '../helpers/db';
 
 const SECRET = 'unit-test-secret-that-is-at-least-32-chars-long';
@@ -124,5 +125,54 @@ describe('parseCallRef', () => {
     ['', null],
   ])('%s is call %s', (text, id) => {
     expect(parseCallRef(text)).toBe(id);
+  });
+});
+
+describe('a taken-down call in the admin queues', () => {
+  it('resolveClaim refuses it and the claims list leaves it out', async () => {
+    const { db, callId } = await world();
+    expect((await listOpenClaims(db, '2026-12-01')).map((c) => c.callId)).toEqual([callId]);
+    await takeDown(db, callId, 'Misattributed.');
+    expect(await listOpenClaims(db, '2026-12-01')).toEqual([]);
+    await expect(resolveClaim(db, callId, 'true', 'Kept.', '2026-12-01')).rejects.toThrow('taken down');
+    expect((await db.select().from(call))[0].resolution).toBeNull();
+    await putBack(db, callId, 'Back.');
+    expect((await listOpenClaims(db, '2026-12-01')).map((c) => c.callId)).toEqual([callId]);
+  });
+
+  it('the open-flags list leaves out a flag on a taken-down call, and upholding it is refused', async () => {
+    const { db, callId } = await world();
+    await takeDown(db, callId, 'Misattributed.');
+    // A flag that slipped in just after the take-down committed.
+    const [late] = await db.insert(flag).values({ callId, email: 'late@example.com', reason: 'Arrived late.' }).returning();
+    expect(await listOpenFlags(db)).toEqual([]);
+    await expect(upholdFlag(db, late.id, { deadline: '2026-07-31' }, 'Fix.')).rejects.toThrow('taken down');
+    expect((await db.select().from(flag))[0].status).toBe('open');
+    expect((await db.select().from(call))[0].deadline).toBe('2026-06-30');
+    await putBack(db, callId, 'Back.');
+    expect((await listOpenFlags(db)).map((f) => f.flagId)).toEqual([late.id]);
+  });
+});
+
+describe('approving a draft that matches a taken-down call', () => {
+  it('says nothing was published instead of succeeding, and changes nothing on the call', async () => {
+    const { db } = await world();
+    held.jar.receipts_admin = await sealData({ admin: true }, { password: SECRET, ttl: 3600 });
+    const { decideDraft } = await import('../../src/app/admin/review/actions');
+    const { insertDraft } = await import('../../src/core/drafts');
+    const [member] = await db.insert(person).values({ slug: 'sample-member', name: 'Sample Member', group: 'congress' }).returning();
+    const [stock] = await db.insert(asset).values({ ticker: 'AAPL', name: 'Apple Inc.', type: 'stock' }).returning();
+    const when = new Date('2025-01-10T17:00:00Z');
+    const src = { url: 'https://example.com/a', archivedUrl: 'https://web.archive.org/web/2025/https://example.com/a', outlet: 'Example', publishedAt: when, excerpt: 'Buy.' };
+    const callId = await insertCall(db, { personId: member.id, assetId: stock.id, type: 'stance', direction: 'bullish', madeAt: when, source: src });
+    await takeDown(db, callId, 'Misattributed.');
+    const before = await db.select().from(call).where(eq(call.id, callId));
+    const draftId = await insertDraft(db, {
+      feed: 'congress', kind: 'call', confidence: 'low', sourceUrl: src.url, personId: member.id, assetId: stock.id,
+      type: 'stance', direction: 'bullish', madeAt: when, source: { archivedUrl: src.archivedUrl, outlet: 'Example', publishedAt: when, excerpt: 'Buy.' },
+    });
+    expect(await decideDraft(draftId, null, form({ decision: 'approve' }))).toMatchObject({ error: expect.stringContaining('Nothing was published') });
+    expect(await db.select().from(call).where(eq(call.id, callId))).toEqual(before);
+    expect(await db.select().from(call)).toHaveLength(2); // the world's claim and the taken-down one: nothing new
   });
 });

@@ -70,6 +70,10 @@ const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 /** Draft reasons that completing the asset list or the member list can settle (ruling R2-20). */
 const RETRY_REASONS = ['unresolved_asset', 'unmatched_member'];
 
+/** The draft reason of an amended or deleted row whose only match is a call a reviewer took down. */
+const TAKEN_DOWN_MATCH = 'matches_taken_down_call';
+const TAKEN_DOWN_NOTE = 'The call this row amends or withdraws was taken down by a reviewer; nothing was changed.';
+
 export const amendedReason = (docId: string) => `Amended filing ${docId}`;
 export const withdrawnReason = (docId: string) => `Withdrawn by filing ${docId}`;
 
@@ -326,13 +330,17 @@ async function importFiling(run: Run, ref: HouseFilingRef): Promise<void> {
       } else if (trade.status === 'deleted') {
         // A deleted row reports no trade: it is never stored as a call, whatever it normalizes to.
         if ('call' in result && (await withdrawCall(tx, result.call, filing))) summary.withdrawn++;
-        else await storeDraft(unmatchedWithdrawal(result));
+        else if ('call' in result && (await matchingCall(tx, result.call, filing, null, true)) !== null) {
+          await storeDraft(asDraft(result.call, TAKEN_DOWN_MATCH, TAKEN_DOWN_NOTE));
+        } else await storeDraft(unmatchedWithdrawal(result));
       } else if ('draft' in result) {
         const amends = trade.status === 'amended' ? { agentNotes: 'This row amends a row reported earlier.' } : {};
         await storeDraft({ ...result.draft, ...amends });
       } else if (trade.status === 'amended' && (await amendCall(tx, result.call, filing, parsed.amendsDocId)) !== null) {
         summary.amended++;
         dated++;
+      } else if (trade.status === 'amended' && (await matchingCall(tx, result.call, filing, parsed.amendsDocId, true)) !== null) {
+        await storeDraft(asDraft(result.call, TAKEN_DOWN_MATCH, TAKEN_DOWN_NOTE));
       } else {
         await insertCall(tx, result.call);
         summary.calls++;
@@ -410,7 +418,10 @@ async function retryFiling(run: Run, ref: HouseFilingRef, pending: RetryableDraf
         const [stored] = await tx.select({ id: call.id }).from(call).where(eq(call.externalId, d.externalId!)).limit(1);
         if (stored) continue; // the row is a call already: both are left as they are
         const amended = trade.status === 'amended' ? await amendCall(tx, result.call, filing, parsed.amendsDocId) : null;
-        if (amended !== null) {
+        if (amended === null && trade.status === 'amended' && (await matchingCall(tx, result.call, filing, parsed.amendsDocId, true)) !== null) {
+          // Its only match is a taken-down call: the row stays a draft, for a person.
+          await tx.update(draft).set({ reason: TAKEN_DOWN_MATCH, agentNotes: [d.agentNotes, TAKEN_DOWN_NOTE].filter(Boolean).join(' ') }).where(eq(draft.id, d.id));
+        } else if (amended !== null) {
           summary.amended++;
           await discard(d, `Resolved on a rerun of the import: corrected call ${amended}.`);
         } else {
@@ -483,9 +494,10 @@ async function unparsedFiling(run: Run, ref: HouseFilingRef, reason: 'scanned' |
  * The stored call a row of another filing amends or withdraws: a House trade call of the same person, asset,
  * trade date, direction and owner (ruling R2-3) that is not withdrawn and does not already rest on this filing
  * (its own rows, or a call an earlier row of it corrected). Of several, one with the row's disclosed range comes
- * first, then the newest. With `amendsDocId`, only that filing's calls.
+ * first, then the newest. With `amendsDocId`, only that filing's calls. A call a reviewer took down is never a
+ * candidate (nothing writes into it); with `takenDown` set, only those are, to tell that apart from no match at all.
  */
-async function matchingCall(tx: Conn, c: NewCall, filing: Filing, amendsDocId: string | null = null): Promise<number | null> {
+async function matchingCall(tx: Conn, c: NewCall, filing: Filing, amendsDocId: string | null = null, takenDown = false): Promise<number | null> {
   if (c.assetId === undefined || c.tradeDate === undefined || c.direction === undefined) return null;
   const [found] = await tx
     .select({ id: call.id })
@@ -502,6 +514,7 @@ async function matchingCall(tx: Conn, c: NewCall, filing: Filing, amendsDocId: s
         sql`starts_with(${call.externalId}, ${amendsDocId === null ? 'house:' : `${houseId(amendsDocId)}:`})`,
         or(isNull(call.notScorableReason), ne(call.notScorableReason, 'withdrawn')),
         ne(source.url, filing.url),
+        takenDown ? isNotNull(call.takenDownAt) : isNull(call.takenDownAt),
       ),
     )
     .orderBy(desc(sql`coalesce(${call.amountRange} = ${c.amountRange ?? null}, false)`), desc(call.id))

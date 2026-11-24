@@ -53,6 +53,8 @@ export async function decideDraft(draftId: number, _previous: DecisionState, for
     if (KNOWN.some((known) => err instanceof known)) return back((err as Error).message);
     throw err;
   }
+  // An approved or fixed draft that ends up discarded matched a call that was taken down (publishDraft): not a success.
+  if (decision !== 'reject' && (await getDraftDetail(db, draftId))?.draft.status === 'discarded') return back('Nothing was published: this draft matches a call that was taken down, so it was set aside. Open the queue for the next draft.');
   const next = await nextWaitingId(db, jobId);
   redirect(next === null ? '/admin/review' : `/admin/review/${next}`);
 }

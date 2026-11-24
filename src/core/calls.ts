@@ -230,6 +230,8 @@ export async function updateCall(db: Db | Conn, callId: number, patch: CallPatch
     await lockCallWrites(tx);
     const [row] = await tx.select().from(call).where(eq(call.id, callId));
     if (!row) throw new Error(`Call ${callId} not found`);
+    // Nothing writes into a taken-down call: a correction waits until a reviewer puts it back.
+    if (row.takenDownAt !== null) throw new CallValidationError(`Call ${callId} is taken down; put it back before correcting it`);
     const before = fieldsOf(row);
     const after: PatchedFields = { ...before, ...withoutUndefined(fieldPatch) };
     after.claimTopic = normalizeTopic(after.claimTopic);
@@ -420,7 +422,7 @@ export async function applyDeadlineRule(tx: Conn, threadId: number): Promise<voi
   const claims = await tx
     .select({ id: call.id, resolution: call.resolution, notScorableReason: call.notScorableReason, deadlineMoved: call.deadlineMoved })
     .from(call)
-    .where(and(eq(call.threadId, threadId), eq(call.type, 'claim')))
+    .where(and(eq(call.threadId, threadId), eq(call.type, 'claim'), isNull(call.takenDownAt))) // a taken-down claim decides nothing
     .orderBy(desc(call.madeAt), desc(call.id));
   // Newest first, so by the time a claim is reached it is known whether a later one moved the deadline.
   let movedLater = false;
@@ -486,7 +488,8 @@ function takeDownReason(reason: string): string {
  * with the same reason, and writes one change_log row (field `taken_down`, `no` to `yes`). Nothing else on the call
  * or its source changes, so restoreCall puts it back exactly as it was. The site stops showing the call at once and
  * the nightly scoring run leaves it out (src/jobs/score-all.ts). One transaction under the call-writes lock. Returns
- * how many open flags it closed. Refused (TakeDownError, nothing written) for an unknown call, a call that is already
+ * how many open flags it closed. A claim that moved a deadline stops counting for the deadline rule: the earlier
+ * claims the rule marked as missed because of it are reset to unresolved (see undoDeadlineRule). Refused (TakeDownError, nothing written) for an unknown call, a call that is already
  * down, and a reason that is empty or longer than 2,000 characters (trimmed).
  */
 export async function takeDownCall(db: Db | Conn, callId: number, reason: string): Promise<{ flagsClosed: number }> {
@@ -499,6 +502,7 @@ export async function takeDownCall(db: Db | Conn, callId: number, reason: string
     const now = new Date();
     await tx.update(call).set({ takenDownAt: now, takenDownReason: why }).where(eq(call.id, callId));
     await tx.insert(changeLog).values({ callId, field: TAKEN_DOWN_FIELD, oldValue: 'no', newValue: 'yes', reason: why });
+    if (row.type === 'claim' && row.threadId !== null) await undoDeadlineRule(tx, row.threadId);
     const closed = await tx
       .update(flag)
       .set({ status: 'upheld', decidedAt: now, decisionNote: why })
@@ -523,6 +527,8 @@ export async function restoreCall(db: Db | Conn, callId: number, reason: string)
     if (row.takenDownAt === null) throw new TakeDownError(`Call ${callId} is not taken down.`);
     await tx.update(call).set({ takenDownAt: null, takenDownReason: null }).where(eq(call.id, callId));
     await tx.insert(changeLog).values({ callId, field: TAKEN_DOWN_FIELD, oldValue: 'yes', newValue: 'no', reason: why });
+    // Its statement counts again, so the deadline rule gives what it would have given all along.
+    if (row.type === 'claim' && row.threadId !== null) await applyDeadlineRule(tx, row.threadId);
   });
 }
 
@@ -530,4 +536,38 @@ async function callForTakeDown(tx: Conn, callId: number): Promise<CallRow> {
   const [row] = await tx.select().from(call).where(eq(call.id, callId));
   if (!row) throw new TakeDownError(`Call ${callId} was not found.`);
   return row;
+}
+
+/** The change-log reason when taking a claim down undoes what the deadline rule wrote because of it. */
+const RULE_UNDONE_REASON = 'The later statement that moved the deadline was taken down';
+
+/**
+ * After a claim in the thread was taken down: resets, through updateCall, each resolution the deadline rule wrote that
+ * the thread's remaining public claims no longer cause, so the result is what the rule gives without the taken-down
+ * claim. A resolution is the rule's own when the last change-log row of its resolution has the rule's reason; one a
+ * reviewer set by hand, and one a still-public later claim also causes, stay as they are.
+ */
+async function undoDeadlineRule(tx: Conn, threadId: number): Promise<void> {
+  const claims = await tx
+    .select({ id: call.id, resolution: call.resolution, deadlineMoved: call.deadlineMoved })
+    .from(call)
+    .where(and(eq(call.threadId, threadId), eq(call.type, 'claim'), isNull(call.takenDownAt)))
+    .orderBy(desc(call.madeAt), desc(call.id));
+  let movedLater = false;
+  for (const c of claims) {
+    if (!movedLater && c.resolution === false && (await lastResolutionReason(tx, c.id)) === DEADLINE_MOVED_REASON) {
+      await updateCall(tx, c.id, { resolution: null }, RULE_UNDONE_REASON);
+    }
+    movedLater ||= c.deadlineMoved;
+  }
+}
+
+async function lastResolutionReason(tx: Conn, callId: number): Promise<string | null> {
+  const [last] = await tx
+    .select({ reason: changeLog.reason })
+    .from(changeLog)
+    .where(and(eq(changeLog.callId, callId), eq(changeLog.field, 'resolution')))
+    .orderBy(desc(changeLog.id))
+    .limit(1);
+  return last?.reason ?? null;
 }
