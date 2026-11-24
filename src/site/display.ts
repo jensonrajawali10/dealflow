@@ -88,6 +88,7 @@ const FIELD_TEXT: Record<string, string> = {
   owner: 'Account owner',
   amount_range: 'Disclosed amount',
   claim_topic: 'Claim topic',
+  taken_down: 'Taken down',
   'source.url': 'Source link',
   'source.archived_url': 'Archived copy',
   'source.outlet': 'Outlet',

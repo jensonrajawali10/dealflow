@@ -2,7 +2,7 @@ import { and, asc, desc, eq, gt, isNull, lt, lte, or, sql, type SQL } from 'driz
 import type { AnyPgColumn, PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import type { Db } from '../db/client';
 import type * as schema from '../db/schema';
-import { call, changeLog, source, thread } from '../db/schema';
+import { call, changeLog, flag, source, thread } from '../db/schema';
 import type { CallType, Direction, NotScorableReason, TradeOwner } from './types';
 
 export type NewSource = { url: string; archivedUrl: string; outlet: string; publishedAt: Date; excerpt: string };
@@ -462,4 +462,72 @@ async function replaceSource(tx: Conn, row: CallRow, s: NewSource): Promise<Chan
     oldValue: asText(old?.[k]),
     newValue: asText(s[k]),
   }));
+}
+
+/** takeDownCall or restoreCall refused: the call is not in the state the move needs, or the reason is not usable. */
+export class TakeDownError extends Error {}
+
+const TAKE_DOWN_REASON_MAX = 2000;
+/** The change-log field a take-down and a put-back are logged under, with the values `yes` and `no`. */
+const TAKEN_DOWN_FIELD = 'taken_down';
+
+/** The trimmed public reason, or a refusal when it is empty or longer than 2,000 characters. */
+function takeDownReason(reason: string): string {
+  const t = reason.trim();
+  if (t === '') throw new TakeDownError('A take-down or a put-back needs a reason; it is shown publicly.');
+  if (t.length > TAKE_DOWN_REASON_MAX) {
+    throw new TakeDownError(`Keep the reason to ${TAKE_DOWN_REASON_MAX.toLocaleString('en-US')} characters.`);
+  }
+  return t;
+}
+
+/**
+ * Takes a published call off the site: sets its take-down date and reason, closes every open flag on it as upheld
+ * with the same reason, and writes one change_log row (field `taken_down`, `no` to `yes`). Nothing else on the call
+ * or its source changes, so restoreCall puts it back exactly as it was. The site stops showing the call at once and
+ * the nightly scoring run leaves it out (src/jobs/score-all.ts). One transaction under the call-writes lock. Returns
+ * how many open flags it closed. Refused (TakeDownError, nothing written) for an unknown call, a call that is already
+ * down, and a reason that is empty or longer than 2,000 characters (trimmed).
+ */
+export async function takeDownCall(db: Db | Conn, callId: number, reason: string): Promise<{ flagsClosed: number }> {
+  const why = takeDownReason(reason);
+  const conn: Conn = db;
+  return conn.transaction(async (tx) => {
+    await lockCallWrites(tx);
+    const row = await callForTakeDown(tx, callId);
+    if (row.takenDownAt !== null) throw new TakeDownError(`Call ${callId} is already taken down.`);
+    const now = new Date();
+    await tx.update(call).set({ takenDownAt: now, takenDownReason: why }).where(eq(call.id, callId));
+    await tx.insert(changeLog).values({ callId, field: TAKEN_DOWN_FIELD, oldValue: 'no', newValue: 'yes', reason: why });
+    const closed = await tx
+      .update(flag)
+      .set({ status: 'upheld', decidedAt: now, decisionNote: why })
+      .where(and(eq(flag.callId, callId), eq(flag.status, 'open')))
+      .returning({ id: flag.id });
+    return { flagsClosed: closed.length };
+  });
+}
+
+/**
+ * Puts a taken-down call back on the site: clears its take-down date and reason and writes one change_log row
+ * (field `taken_down`, `yes` to `no`) with the reason. Closed flags stay closed. Scoring counts the call again from
+ * the next nightly run. Refused (TakeDownError, nothing written) for an unknown call, a call that is not down, and
+ * a reason that is empty or longer than 2,000 characters (trimmed).
+ */
+export async function restoreCall(db: Db | Conn, callId: number, reason: string): Promise<void> {
+  const why = takeDownReason(reason);
+  const conn: Conn = db;
+  await conn.transaction(async (tx) => {
+    await lockCallWrites(tx);
+    const row = await callForTakeDown(tx, callId);
+    if (row.takenDownAt === null) throw new TakeDownError(`Call ${callId} is not taken down.`);
+    await tx.update(call).set({ takenDownAt: null, takenDownReason: null }).where(eq(call.id, callId));
+    await tx.insert(changeLog).values({ callId, field: TAKEN_DOWN_FIELD, oldValue: 'yes', newValue: 'no', reason: why });
+  });
+}
+
+async function callForTakeDown(tx: Conn, callId: number): Promise<CallRow> {
+  const [row] = await tx.select().from(call).where(eq(call.id, callId));
+  if (!row) throw new TakeDownError(`Call ${callId} was not found.`);
+  return row;
 }

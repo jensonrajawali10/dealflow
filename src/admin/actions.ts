@@ -2,7 +2,7 @@
 // pages (src/app/admin/claims, src/app/admin/flags) check the admin session and call these. Every change to a call goes
 // through updateCall, so the public change log gets its row and its reason.
 import { and, eq, sql } from 'drizzle-orm';
-import { CallValidationError, updateCall, type CallPatch, type Conn } from '../core/calls';
+import { CallValidationError, restoreCall, takeDownCall, TakeDownError, updateCall, type CallPatch, type Conn } from '../core/calls';
 import type { Db } from '../db/client';
 import { call, flag } from '../db/schema';
 import { nyDate } from '../prices/calendar';
@@ -39,6 +39,7 @@ export async function resolveClaim(db: Db, callId: number, resolution: 'true' | 
   const reason = required(note, 'note');
   const [row] = await db.select().from(call).where(eq(call.id, callId));
   if (!row) throw new AdminActionError(`Call ${callId} was not found.`);
+  if (row.takenDownAt !== null) throw new AdminActionError(`Call ${callId} is taken down. Put it back before resolving it.`);
   if (row.type !== 'claim') throw new AdminActionError(`Call ${callId} is not a claim.`);
   if (row.notScorableReason !== null) throw new AdminActionError(`Call ${callId} is not scorable, so it has nothing to resolve.`);
   if (row.resolution !== null) throw new AdminActionError(`Call ${callId} is already resolved as ${row.resolution}.`);
@@ -92,4 +93,27 @@ export async function upholdFlag(db: Db, flagId: number, patch: CallPatch, reaso
     if ((await correct(tx, row.callId, patch, why)) === 0) throw new AdminActionError('That changes nothing. Upholding a flag means correcting something on the call.');
     await closeFlag(tx, flagId, 'upheld', why);
   });
+}
+
+/** takeDownCall or restoreCall, with its refusals (a call in the wrong state, an unusable reason) as a message. */
+async function move(change: () => Promise<unknown>): Promise<void> {
+  try {
+    await change();
+  } catch (err) {
+    if (err instanceof TakeDownError) throw new AdminActionError(err.message);
+    throw err;
+  }
+}
+
+/**
+ * Takes a published call off the site (see takeDownCall): its page shows only a notice and the reason, every list
+ * leaves it out, and the next nightly run leaves it out of the scores. The reason (1 to 2,000 characters) is public.
+ */
+export function takeDown(db: Db, callId: number, reason: string): Promise<void> {
+  return move(() => takeDownCall(db, callId, reason));
+}
+
+/** Puts a taken-down call back on the site (see restoreCall). The reason (1 to 2,000 characters) goes in its change log. */
+export function putBack(db: Db, callId: number, reason: string): Promise<void> {
+  return move(() => restoreCall(db, callId, reason));
 }

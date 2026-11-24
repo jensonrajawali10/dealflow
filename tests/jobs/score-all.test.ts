@@ -1,5 +1,6 @@
 import { asc, eq, sql } from 'drizzle-orm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { restoreCall, takeDownCall } from '../../src/core/calls';
 import type { Group } from '../../src/core/types';
 import type { Db } from '../../src/db/client';
 import {
@@ -591,6 +592,44 @@ describe('scoreAll', () => {
     const after = await tables(db);
     expect(after.outcome.map((o) => o.callId)).toEqual([buy]);
     expect(after.portfolioDaily.map((d) => d.personId)).toEqual([pundit, pundit, pundit, pundit, pundit]);
+  });
+
+  it('after scoreAll a taken-down call has no outcome row and is counted in no person stats or portfolio; restoring it and scoring again brings it back', async () => {
+    const db = await createTestDb();
+    const dates = weekdays('2025-01-02', '2025-01-17');
+    await addSpy(db, steady(dates, 100));
+    const sigma = await addAsset(db, { ticker: 'SSS', name: 'Sigma Corp', type: 'stock' }, steady(dates, 10));
+    const omega = await addAsset(db, { ticker: 'OOO', name: 'Omega Corp', type: 'stock' }, steady(dates, 20));
+    const pundit = await addPerson(db, 'sample-pundit', 'tv');
+    const stance = (assetId: number) =>
+      addCall(db, { personId: pundit, assetId, type: 'stance', direction: 'bullish', madeAt: new Date('2025-01-02T15:00:00-05:00') });
+    const first = await stance(sigma);
+    const second = await stance(omega);
+
+    expect(await scoreAll(db, '2025-01-17')).toEqual({ calls: 2, people: 1 });
+    expect((await tables(db)).outcome.map((o) => o.callId)).toEqual([first, second]);
+    expect((await statsOf(db, pundit)).allCalls).toBe(2);
+    const both = await daysOf(db, pundit);
+    expect(both.length).toBeGreaterThan(0);
+
+    await takeDownCall(db, first, 'Misattributed.');
+    expect(await scoreAll(db, '2025-01-17')).toEqual({ calls: 1, people: 1 });
+    expect((await tables(db)).outcome.map((o) => o.callId)).toEqual([second]);
+    expect((await statsOf(db, pundit)).allCalls).toBe(1);
+    expect((await daysOf(db, pundit)).length).toBeGreaterThan(0);
+
+    await takeDownCall(db, second, 'Misattributed too.');
+    await scoreAll(db, '2025-01-17');
+    expect((await tables(db)).outcome).toEqual([]);
+    expect(await statsOf(db, pundit)).toMatchObject({ allCalls: 0, scorableCalls: 0, eligible: false });
+    expect(await daysOf(db, pundit)).toEqual([]);
+
+    await restoreCall(db, first, 'It was right.');
+    await restoreCall(db, second, 'It was right.');
+    await scoreAll(db, '2025-01-17');
+    expect((await tables(db)).outcome.map((o) => o.callId)).toEqual([first, second]);
+    expect((await statsOf(db, pundit)).allCalls).toBe(2);
+    expect(await daysOf(db, pundit)).toEqual(both);
   });
 
   it('refuses to score while no price is loaded, and writes nothing', async () => {

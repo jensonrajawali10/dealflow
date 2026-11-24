@@ -26,19 +26,21 @@ import {
   groupText,
   initials,
 } from '@/site/display';
-import { getCallPage, type CallPage } from '@/site/queries';
+import { getPublicCall, type CallPage, type TakenDownPage } from '@/site/queries';
 import styles from '@/site/site.module.css';
 import { flagCall } from './actions';
 
 /** Reads the database on every request (connection(), ruling R10a); once per request for the page and its title. */
 const loadCall = cache(async (rawId: string) => {
   await connection();
-  return /^[1-9]\d{0,8}$/.test(rawId) ? getCallPage(siteDb(), Number(rawId)) : null;
+  return /^[1-9]\d{0,8}$/.test(rawId) ? getPublicCall(siteDb(), Number(rawId)) : null;
 });
 
 export async function generateMetadata({ params }: PageProps<'/calls/[id]'>): Promise<Metadata> {
   const page = await loadCall((await params).id);
   if (!page) return { title: 'Call not found' };
+  // Nothing of a taken-down call goes in its title or description, and search engines are asked to drop the page.
+  if ('takenDown' in page) return { title: 'This call was taken down', robots: { index: false, follow: false } };
   return { title: `${callHeadline(page.call, page.asset)}, ${formatMadeAt(page.call.madeAt)}: ${page.person.name}` };
 }
 
@@ -46,6 +48,7 @@ export async function generateMetadata({ params }: PageProps<'/calls/[id]'>): Pr
 export default async function CallReceipt({ params }: PageProps<'/calls/[id]'>) {
   const page = await loadCall((await params).id);
   if (!page) notFound();
+  if ('takenDown' in page) return <TakenDown page={page} />;
   const { call, person, asset } = page;
   const notMeasured = page.verdict.verdict === 'not_scorable' ? 'Not scorable, so nothing is measured.' : 'Nothing measured yet.';
 
@@ -141,6 +144,18 @@ export default async function CallReceipt({ params }: PageProps<'/calls/[id]'>) 
         </p>
         <FlagForm action={flagCall.bind(null, call.id)} />
       </section>
+    </main>
+  );
+}
+
+/** What a call that was taken down shows: the notice and the reviewer's reason, and nothing of the call. */
+function TakenDown({ page }: { page: TakenDownPage }) {
+  const { at, reason } = page.takenDown;
+  return (
+    <main className={styles.page}>
+      <h1 className={styles.title}>This call was taken down</h1>
+      <p>Taken down by the reviewer on {formatMadeAt(at)}.</p>
+      <p>{reason}</p>
     </main>
   );
 }

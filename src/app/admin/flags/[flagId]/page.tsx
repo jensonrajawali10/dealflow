@@ -81,8 +81,10 @@ export default async function FlagPage({ params }: PageProps<'/admin/flags/[flag
               <DismissForm action={dismissFlagAction.bind(null, flag.id)} />
               <h3>Uphold</h3>
               <p className={styles.muted}>
-                The flag is right. Correct the call here; the reason goes in the public change log. Taking a call down
-                entirely is not possible yet.
+                The flag is right. Correct the call here; the reason goes in the public change log.
+              </p>
+              <p>
+                <Link href={`/admin/calls/${call.id}`}>Take this call down instead</Link>
               </p>
               <UpholdForm
                 action={upholdFlagAction.bind(null, flag.id)}

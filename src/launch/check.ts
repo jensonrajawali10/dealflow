@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { asc, eq, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, or, sql } from 'drizzle-orm';
 import { parse } from 'yaml';
 import { MODELS } from '../../config/models';
 import { listOpenClaims, listOpenFlags, getOverview } from '../admin/queries';
@@ -74,12 +74,13 @@ async function checkCoverage(db: Db, today: string): Promise<CheckLine[]> {
  * open and not scorable ones included, so a call without one has not been scored since it was stored.
  */
 async function checkScoring(db: Db): Promise<CheckLine[]> {
-  const [total] = await db.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(call);
+  // A call a reviewer took down is not scored, so it has no outcome and is not counted.
+  const [total] = await db.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(call).where(isNull(call.takenDownAt));
   const [missing] = await db
     .select({ n: sql<number>`count(*)`.mapWith(Number) })
     .from(call)
     .leftJoin(outcome, eq(outcome.callId, call.id))
-    .where(isNull(outcome.id));
+    .where(and(isNull(outcome.id), isNull(call.takenDownAt)));
   if (missing.n === 0) return [line('Scoring', 'PASS', `every call has an outcome (${total.n} checked)`)];
   return [line('Scoring', 'FAIL', `${missing.n} of ${total.n} calls have no outcome: run the scoring job (npm run job:score-all)`)];
 }

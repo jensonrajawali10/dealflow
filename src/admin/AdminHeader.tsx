@@ -7,6 +7,7 @@ const PAGES = [
   { key: 'review', href: '/admin/review', label: 'Review queue' },
   { key: 'claims', href: '/admin/claims', label: 'Claims to resolve' },
   { key: 'flags', href: '/admin/flags', label: 'Flags' },
+  { key: 'calls', href: '/admin/calls', label: 'Calls' },
 ] as const;
 
 /** The title of an admin page, the log-out button and the links between the admin pages. */

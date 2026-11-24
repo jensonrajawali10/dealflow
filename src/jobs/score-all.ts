@@ -1,6 +1,6 @@
 import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { asc, eq, getTableColumns, inArray, type SQL, sql } from 'drizzle-orm';
+import { asc, eq, getTableColumns, inArray, isNotNull, isNull, type SQL, sql } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { resolveAsset } from '../core/assets';
 import { SP500_TRACKERS } from '../core/benchmark';
@@ -57,7 +57,8 @@ const STATS_SET = fromInserted(personStats, ['personId']);
  * The nightly scoring run as of `today` (a New York date): scores every person's calls from the stored calls and
  * prices (src/scoring/run.ts) and stores, for each person:
  * - on each call: status (the verdict), not_scorable_reason, trade_role and reaffirms_call_id;
- * - an outcome row per call, upserted by call_id (open calls too, ruling R5g);
+ * - an outcome row per call, upserted by call_id (open calls too, ruling R5g); a call a reviewer took down is left
+ *   out of everything below, and its outcome row is deleted;
  * - their portfolio_daily rows, replaced (removed when they have no portfolio);
  * - their person_stats row, upserted.
  * Calls, assets and prices are loaded once, and each person is written in one transaction. Running it again on the
@@ -76,7 +77,9 @@ export async function scoreAll(db: Db, today: string): Promise<{ calls: number; 
   const spy = await resolveAsset(db, { ticker: 'SPY', on: today });
   if (!spy) throw new Error(`scoreAll: SPY asset not found on ${today}`);
   const people = await db.select().from(person).orderBy(asc(person.id));
-  const callRows = await db.select().from(call).orderBy(asc(call.id));
+  // A taken-down call does not exist for the scorer: it is not read, and the outcome of an earlier run is deleted.
+  const callRows = await db.select().from(call).where(isNull(call.takenDownAt)).orderBy(asc(call.id));
+  await db.delete(outcome).where(inArray(outcome.callId, db.select({ id: call.id }).from(call).where(isNotNull(call.takenDownAt))));
   const assets = new Map((await db.select().from(asset)).map((a) => [a.id, a]));
 
   const called = [...new Set(callRows.flatMap((c) => (c.assetId === null ? [] : [c.assetId])))];

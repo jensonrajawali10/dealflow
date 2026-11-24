@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, getTableColumns, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import type { Conn } from '@/core/calls';
 import type { Db } from '../db/client';
 import { asset, call, draft, flag, job, person, source } from '../db/schema';
@@ -168,7 +168,8 @@ export type OpenClaim = {
 
 /**
  * Claims whose deadline is before `today` (a New York day, YYYY-MM-DD) and that nobody has resolved, oldest deadline
- * first. A claim with a resolution (a person's, or the deadline rule's own) or not scorable is not waiting for one.
+ * first. A claim with a resolution (a person's, or the deadline rule's own), not scorable or taken down is not waiting
+ * for one.
  */
 export function listOpenClaims(db: Db, today: string): Promise<OpenClaim[]> {
   return db
@@ -183,7 +184,9 @@ export function listOpenClaims(db: Db, today: string): Promise<OpenClaim[]> {
     .from(call)
     .innerJoin(person, eq(person.id, call.personId))
     .leftJoin(source, eq(source.id, call.sourceId))
-    .where(and(eq(call.type, 'claim'), isNull(call.resolution), isNull(call.notScorableReason), lt(call.deadline, today)))
+    .where(
+      and(eq(call.type, 'claim'), isNull(call.resolution), isNull(call.notScorableReason), isNull(call.takenDownAt), lt(call.deadline, today)),
+    )
     .orderBy(asc(call.deadline), asc(call.id));
 }
 
@@ -257,4 +260,44 @@ export async function getFlagDetail(db: Db, flagId: number): Promise<FlagDetail 
     .where(eq(flag.id, flagId));
   if (!row) return null;
   return { ...row, summary: describeCall({ ...row.call, assetName: row.assetName }) };
+}
+
+export type AdminCall = {
+  call: typeof call.$inferSelect;
+  source: typeof source.$inferSelect | null;
+  personName: string;
+  assetName: string | null;
+  summary: string;
+  /** Flags nobody has decided yet: taking the call down closes them. */
+  openFlags: number;
+};
+
+/** A call as the reviewer needs it, taken down or not; null when there is no such call. */
+export async function getAdminCall(db: Db, callId: number): Promise<AdminCall | null> {
+  const [row] = await db
+    .select({ call, source, personName: person.name, assetName: asset.name })
+    .from(call)
+    .innerJoin(person, eq(person.id, call.personId))
+    .leftJoin(source, eq(source.id, call.sourceId))
+    .leftJoin(asset, eq(asset.id, call.assetId))
+    .where(eq(call.id, callId));
+  if (!row) return null;
+  const [open] = await db
+    .select({ n: sql<number>`count(*)`.mapWith(Number) })
+    .from(flag)
+    .where(and(eq(flag.callId, callId), eq(flag.status, 'open')));
+  return { ...row, summary: describeCall({ ...row.call, assetName: row.assetName }), openFlags: open.n };
+}
+
+export type TakenDownCall = { callId: number; at: Date; reason: string; personName: string };
+
+/** The calls that are taken down, the most recent take-down first. */
+export async function listTakenDown(db: Db): Promise<TakenDownCall[]> {
+  const rows = await db
+    .select({ callId: call.id, at: call.takenDownAt, reason: call.takenDownReason, personName: person.name })
+    .from(call)
+    .innerJoin(person, eq(person.id, call.personId))
+    .where(isNotNull(call.takenDownAt))
+    .orderBy(desc(call.takenDownAt), desc(call.id));
+  return rows.map((r) => ({ ...r, at: r.at!, reason: r.reason ?? '' }));
 }

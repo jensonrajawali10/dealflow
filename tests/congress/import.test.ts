@@ -4,6 +4,7 @@ import { asc, eq, sql } from 'drizzle-orm';
 import { strFromU8, strToU8, zipSync } from 'fflate';
 import { expect, it, vi } from 'vitest';
 import { parseHousePtr } from '../../src/congress/house';
+import { takeDownCall } from '../../src/core/calls';
 import { importCongress, type ImportDeps, type ImportSummary } from '../../src/congress/import';
 import type { ParsedFiling } from '../../src/congress/types';
 import type { Db } from '../../src/db/client';
@@ -928,4 +929,19 @@ it('among several matches a deleted or amended row prefers the call with its own
     ['house:20018175:2', '$15,001 - $50,000', 'withdrawn', '20018175.pdf'], // the newest of the two with the deleted row's range, not the newest call
     ['house:20018175:3', '$50,001 - $100,000', null, '20030032.pdf'], // no call has the new range: the newest match
   ]);
+});
+
+it('a row whose external id is a taken-down call inserts nothing on a rerun', async () => {
+  const { db } = await setup();
+  const site = clerk([{ docId: '20023441', year: 2023, filingDate: '2023-08-08' }]);
+  const window = { from: '2023-08-01', to: '2023-08-31' };
+  await importCongress(db, window, site.deps);
+  for (const c of await db.select().from(call).orderBy(asc(call.id))) await takeDownCall(db, c.id, 'Taken down for the test.');
+  const first = await stored(db);
+  site.archive.mockClear();
+
+  expect(await importCongress(db, window, site.deps)).toEqual(summary({ filings: 1, alreadyImported: 1 }));
+  expect(await stored(db)).toEqual(first);
+  expect(first.calls).toHaveLength(3);
+  expect(site.archive).not.toHaveBeenCalled();
 });

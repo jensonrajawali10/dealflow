@@ -1,5 +1,5 @@
 import { format, parseISO, subMonths } from 'date-fns';
-import { and, asc, count, desc, eq, gt, gte, inArray, max, min, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, isNull, max, min, or, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import {
   asset,
@@ -91,6 +91,9 @@ export type CallPage = CallView & {
   changeLog: ChangeLogEntry[];
 };
 
+/** What the page of a call that was taken down shows: when, and the reason a reviewer gave. Nothing of the call. */
+export type TakenDownPage = { takenDown: { at: Date; reason: string } };
+
 /** The leaderboards, in the order the site lists them. */
 export const BOARDS = ['overall', 'tv', 'strategist', 'congress', 'ceo'] as const;
 export type Board = (typeof BOARDS)[number];
@@ -161,7 +164,7 @@ export async function getPersonPage(db: Db, slug: string): Promise<PersonPage | 
     .where(eq(portfolioDaily.personId, p.id))
     .orderBy(asc(portfolioDaily.date));
   const ofPerson = eq(call.personId, p.id);
-  const views = toViews(await joinedCalls(db, ofPerson), await openFlagged(db, ofPerson));
+  const views = await toViews(db, await joinedCalls(db, ofPerson), await openFlagged(db, ofPerson));
 
   const threads = new Map<number | null, ThreadView>();
   for (const v of views) {
@@ -239,7 +242,7 @@ export async function getAssetPage(db: Db, id: number): Promise<AssetPage | null
   const [a] = isRowId(id) ? await db.select().from(asset).where(eq(asset.id, id)) : [];
   if (!a) return null;
   const onAsset = eq(call.assetId, id);
-  const views = toViews(await joinedCalls(db, onAsset), await openFlagged(db, onAsset));
+  const views = await toViews(db, await joinedCalls(db, onAsset), await openFlagged(db, onAsset));
   return {
     asset: { id: a.id, name: a.name, ticker: a.ticker, type: a.type },
     calls: await withPeople(db, views),
@@ -255,16 +258,31 @@ export async function getLatestCalls(db: Db, limit: number): Promise<PersonCall[
   // A reaffirm shows the verdict of the call it reaffirms, which may not be among the newest.
   const reaffirmed = rows.flatMap((r) => (r.call.reaffirmsCallId === null ? [] : [r.call.reaffirmsCallId]));
   const extra = reaffirmed.length === 0 ? [] : await joinedCalls(db, inArray(call.id, reaffirmed));
-  const views = toViews([...rows, ...extra.filter((r) => !shown.has(r.call.id))], flagged);
+  const views = await toViews(db, [...rows, ...extra.filter((r) => !shown.has(r.call.id))], flagged);
   return withPeople(
     db,
     views.filter((v) => shown.has(v.call.id)),
   );
 }
 
-/** Everything the call page shows, or null for an unknown id. */
+/**
+ * What the public call address answers: the call page, only the notice for a call a reviewer took down, or null for
+ * an unknown id. A taken-down call is not read beyond its date and reason, so nothing else of it can reach the page,
+ * its title or the browser.
+ */
+export async function getPublicCall(db: Db, id: number): Promise<CallPage | TakenDownPage | null> {
+  const [self] = await db
+    .select({ at: call.takenDownAt, reason: call.takenDownReason })
+    .from(call)
+    .where(eq(call.id, id));
+  if (!self) return null;
+  if (self.at !== null) return { takenDown: { at: self.at, reason: self.reason ?? '' } };
+  return getCallPage(db, id);
+}
+
+/** Everything the call page shows, or null for an unknown id and for a call that was taken down (see getPublicCall). */
 export async function getCallPage(db: Db, id: number): Promise<CallPage | null> {
-  const [self] = await db.select().from(call).where(eq(call.id, id));
+  const [self] = await db.select().from(call).where(and(eq(call.id, id), isNull(call.takenDownAt)));
   if (!self) return null;
   const linked = [id, self.previousCallId, self.reaffirmsCallId].filter((x): x is number => x !== null);
   const related = or(
@@ -272,7 +290,7 @@ export async function getCallPage(db: Db, id: number): Promise<CallPage | null> 
     eq(call.previousCallId, id),
     self.threadId === null ? undefined : eq(call.threadId, self.threadId),
   );
-  const views = toViews(await joinedCalls(db, related), await openFlagged(db, eq(call.id, id)));
+  const views = await toViews(db, await joinedCalls(db, related), await openFlagged(db, eq(call.id, id)));
   const view = views.find((v) => v.call.id === id)!;
   const [p] = await db.select().from(person).where(eq(person.id, self.personId));
   const changes = await db
@@ -316,7 +334,7 @@ export async function submitFlag(db: Db, input: FlagInput, context: FlagContext 
   const since = new Date(now.getTime() - FLAG_LIMIT.windowHours * 3_600_000);
   return db.transaction(async (tx): Promise<FlagResult> => {
     await tx.execute(sql`select pg_advisory_xact_lock(${FLAG_LOCK_KEY})`);
-    const [found] = await tx.select({ id: call.id }).from(call).where(eq(call.id, callId));
+    const [found] = await tx.select({ id: call.id }).from(call).where(and(eq(call.id, callId), isNull(call.takenDownAt)));
     if (!found) return { ok: false, field: 'call', error: 'This call does not exist.' };
     if (visitor) {
       const [mine] = await tx.select({ n: count() }).from(flag).where(and(eq(flag.visitor, visitor), gt(flag.createdAt, since)));
@@ -339,7 +357,7 @@ function joinedCalls(db: Db, where: SQL | undefined, limit?: number): Promise<Jo
     .leftJoin(asset, eq(asset.id, call.assetId))
     .leftJoin(source, eq(source.id, call.sourceId))
     .leftJoin(outcome, eq(outcome.callId, call.id))
-    .where(where)
+    .where(and(isNull(call.takenDownAt), where)) // a call that was taken down is on no list
     .orderBy(desc(call.madeAt), desc(call.id))
     .$dynamic();
   return limit === undefined ? query : query.limit(limit);
@@ -400,6 +418,12 @@ async function portfolioEnds(db: Db, personIds: number[]): Promise<Map<number, P
   return out;
 }
 
+/** The previous call of every call that was taken down, by id: how a link to the call before steps over it. */
+async function takenDownPrevious(db: Db): Promise<Map<number, number | null>> {
+  const rows = await db.select({ id: call.id, previous: call.previousCallId }).from(call).where(isNotNull(call.takenDownAt));
+  return new Map(rows.map((r) => [r.id, r.previous]));
+}
+
 /** Ids of the calls matching `where` that have an open flag. */
 async function openFlagged(db: Db, where: SQL): Promise<Set<number>> {
   const rows = await db
@@ -410,13 +434,22 @@ async function openFlagged(db: Db, where: SQL): Promise<Set<number>> {
   return new Set(rows.map((r) => r.callId));
 }
 
-/** Views of calls given newest first. Links resolve among the given calls only, so pass every call they point to. */
-function toViews(rows: JoinedCall[], flagged: Set<number>): CallView[] {
+/**
+ * Views of calls given newest first. Links resolve among the given calls only, so pass every call they point to. A
+ * link to the call before skips the calls that were taken down: it goes to the nearest one that is still up.
+ */
+async function toViews(db: Db, rows: JoinedCall[], flagged: Set<number>): Promise<CallView[]> {
+  const down = rows.length === 0 ? new Map<number, number | null>() : await takenDownPrevious(db);
+  const visiblePrevious = (id: number | null): number | null => {
+    let p = id;
+    while (p !== null && down.has(p)) p = down.get(p) ?? null;
+    return p;
+  };
   const links = new Map(rows.map((r) => [r.call.id, toLink(r)]));
   const after = new Map<number, CallLink>();
   for (const r of [...rows].reverse()) {
     // Oldest first, so a call pointed at twice (never written by insertCall) gets the earlier one as its next.
-    const before = r.call.previousCallId;
+    const before = visiblePrevious(r.call.previousCallId);
     if (before !== null && !after.has(before)) after.set(before, links.get(r.call.id)!);
   }
   const linkTo = (id: number | null) => (id === null ? null : (links.get(id) ?? null));
@@ -433,7 +466,7 @@ function toViews(rows: JoinedCall[], flagged: Set<number>): CallView[] {
     },
     outcome: r.outcome,
     verdict: links.get(r.call.id)!.verdict,
-    before: linkTo(r.call.previousCallId),
+    before: linkTo(visiblePrevious(r.call.previousCallId)),
     after: after.get(r.call.id) ?? null,
     reaffirms: linkTo(r.call.reaffirmsCallId),
     openFlag: flagged.has(r.call.id),
@@ -493,6 +526,7 @@ export async function getCoverage(db: Db): Promise<Record<Group, number[]>> {
     .select({ group: person.group, year: callYear })
     .from(call)
     .innerJoin(person, eq(person.id, call.personId))
+    .where(isNull(call.takenDownAt))
     .groupBy(person.group, callYear);
   const years: Record<Group, number[]> = { tv: [], strategist: [], ceo: [], congress: [] };
   for (const r of rows) years[r.group]?.push(r.year);

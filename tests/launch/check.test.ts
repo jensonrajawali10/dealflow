@@ -147,6 +147,9 @@ describe('launchCheck', () => {
     expect(line(await run(db), 'Scoring')).toEqual({ name: 'Scoring', level: 'FAIL', detail: '1 of 1 calls have no outcome: run the scoring job (npm run job:score-all)' });
     await db.insert(outcome).values({ callId: a, verdict: 'open' });
     expect(line(await run(db), 'Scoring')).toEqual({ name: 'Scoring', level: 'PASS', detail: 'every call has an outcome (1 checked)' });
+    // a call a reviewer took down is not scored, so it needs no outcome
+    await addCall(db, p, { takenDownAt: new Date('2026-11-01T12:00:00Z'), takenDownReason: 'Misattributed.' });
+    expect(line(await run(db), 'Scoring')).toEqual({ name: 'Scoring', level: 'PASS', detail: 'every call has an outcome (1 checked)' });
   });
 
   async function addSpyPrice(db: Db, date: string) {

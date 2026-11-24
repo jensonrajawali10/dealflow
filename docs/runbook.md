@@ -67,6 +67,15 @@ From this folder, against whatever `DATABASE_URL` is in `.env`:
 - `npm run job:score-all`: rescore everything. Safe to run twice: the second run changes nothing
 - `npm run job:check-links`: check source links
 
+## Taking a published call down
+
+Use this when a quote turns out to be misattributed or otherwise wrong and correcting it is not enough. Sign in at `/admin/login`, open **Calls**, type the call number or paste its public address (`/calls/123`), then write a reason and press **Take this call down**. The reason is shown to everyone on the call's page, so say what was wrong without repeating the quote.
+
+- The call's page keeps its address but shows only the notice, the date and the reason. The call leaves the person, asset and home pages immediately, and any open flags on it are closed as upheld.
+- Headline numbers, leaderboards and comparisons change at the next nightly scoring run (run `npm run job:score-all` to do it sooner). Until then the old numbers still include the call.
+- Nothing is deleted. On the same admin page, **Put this call back** (a reason is required) shows it again exactly as it was; the numbers follow at the next scoring run.
+- The Calls page also lists every call that is down. The launch check's "Scoring" line does not count a taken-down call.
+
 ## The list of US stocks and ETFs
 
 `npm run job:sync-securities` first loads the config assets (SPY and the rest), then downloads Nasdaq's two free symbol files (`nasdaqlisted.txt`, `otherlisted.txt` on nasdaqtrader.com, no key) and adds every listed stock and ETF to the asset table, so a Congress trade can be matched to its ticker. It runs in the Congress import workflow before the import. It prints how many it added, renamed and left alone, and how many it dropped and why. Running it twice changes nothing.

@@ -175,6 +175,10 @@ export const call = pgTable(
     owner: text('owner').$type<TradeOwner>(), // trades: who held the asset
     amountRange: text('amount_range'), // trades: the disclosed value range, as the filing writes it
     claimTopic: text('claim_topic'), // claims: the topic their thread is keyed by
+    // A reviewer took the call off the site: when, and the public reason. Null while the call is up. Nothing else on
+    // the call or its source changes, so putting it back loses nothing (takeDownCall in src/core/calls.ts).
+    takenDownAt: ts('taken_down_at'),
+    takenDownReason: text('taken_down_reason'),
   },
   (t) => [index('call_person_idx').on(t.personId), index('call_thread_idx').on(t.threadId)],
 );
