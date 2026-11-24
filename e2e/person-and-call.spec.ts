@@ -140,3 +140,24 @@ test('a flag the server rejects keeps what the person typed', async ({ page }) =
   await expect(main.getByLabel('Your email')).toHaveValue('a@b');
   await expect(main.getByLabel('What is wrong with this call?')).toHaveValue(reason);
 });
+
+test('a fourth flag on one call is not stored and says the call is already under review', async ({ browser }) => {
+  // A visitor of its own, so these flags do not count against the one the other tests share.
+  const context = await browser.newContext({ extraHTTPHeaders: { 'x-forwarded-for': '203.0.113.20' } });
+  const page = await context.newPage();
+  const main = await openCall(page, 'Bullish on Demo Foods');
+  for (let i = 1; i <= 3; i++) {
+    await main.getByLabel('Your email').fill(`reader${i}@example.com`);
+    await main.getByLabel('What is wrong with this call?').fill(`The entry date is wrong (${i}).`);
+    await main.getByRole('button', { name: 'Send flag' }).click();
+    await expect(main.getByText('Thanks. A reviewer will check this call.')).toBeVisible();
+    await page.reload();
+  }
+  await main.getByLabel('Your email').fill('reader4@example.com');
+  await main.getByLabel('What is wrong with this call?').fill('The entry date is wrong (4).');
+  await main.getByRole('button', { name: 'Send flag' }).click();
+  await expect(main.getByText('This call is already under review. Thank you.')).toBeVisible();
+  await page.reload();
+  await expect(main.getByText('Under review')).toBeVisible();
+  await context.close();
+});

@@ -94,12 +94,12 @@ Tick each when done. None of these is a code fix I can finish for you; each need
 
 ### Safety on the public site (not built yet)
 
-- [ ] **Rate limit or cap on the flag form.** Anyone can open unlimited flags; each one puts a call under "Under review" and stores an email address. Pick one: a captcha, a limit per visitor, or a cap on open flags per call. Then it needs building.
 - [ ] **A way to take a published call down entirely.** A reviewer can reject a draft, but nothing withdraws a call that is already public. Decide who may do it and how it shows publicly (for example "withdrawn by the reviewer"), then it needs building.
 
 ### Built since
 
 - **Rate limit on the admin login** (2026-11-24). Failed sign-ins are kept in the database table `login_attempt` (a salted hash of the visitor's address, never the address). A visitor with 5 failures in the last 15 minutes, or all visitors together with 30, gets "Too many attempts. Try again in 15 minutes." without the password being checked. A right password clears that visitor's failures; rows older than 24 hours are deleted. The launch check also fails when `ADMIN_PASSWORD` has fewer than 16 characters. **Known weakness:** someone sending 30 wrong passwords every 15 minutes from many addresses can keep the sign-in page locked for everyone; that is the price of capping guessing spread over many addresses, and a long random password makes guessing pointless either way. Also, on a host that does not overwrite `x-forwarded-for`, a client can fake it to dodge the per-visitor limit; the overall limit still holds.
+- **Caps on the public flag form** (2026-11-24). A call with 3 open flags stores no further flag and answers "This call is already under review. Thank you."; a flag that has been decided no longer counts. One visitor can have 5 flags stored in any 24 hours; the next gets "You have sent several flags today. Please try again tomorrow." A visitor is the first `x-forwarded-for` address (else `x-real-ip`), stored only as a hash salted with `SESSION_SECRET` in the new column `flag.visitor` (no page reads it); without `SESSION_SECRET` nothing is stored and only the per-call cap applies. No captcha and no outside service. The numbers (3, 5, 24 hours) are in one block, `FLAG_LIMIT` in `src/site/queries.ts`. Same weakness as the sign-in limit: on a host that does not overwrite `x-forwarded-for`, a client can fake it to dodge the per-visitor cap; the per-call cap still holds.
 
 ### The first real runs (nothing below has ever run on the real services)
 

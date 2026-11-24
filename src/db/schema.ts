@@ -312,6 +312,11 @@ export const reviewLog = pgTable('review_log', {
   at: ts('at').notNull().defaultNow(),
 });
 
+/**
+ * A reader's flag on a call. "visitor" is a salted hash of the sender's address (null when no secret is set, and on
+ * rows from before it existed), kept only to cap how many flags one visitor can send in 24 hours (see FLAG_LIMIT in
+ * src/site/queries.ts). It is never selected by a page query and never logged. "created_at" is when it was sent.
+ */
 export const flag = pgTable('flag', {
   id: serial('id').primaryKey(),
   callId: integer('call_id')
@@ -322,6 +327,8 @@ export const flag = pgTable('flag', {
   status: text('status').$type<FlagStatus>().notNull().default('open'),
   decidedAt: ts('decided_at'), // when a reviewer upheld or dismissed it
   decisionNote: text('decision_note'), // the reviewer's reason
+  visitor: text('visitor'),
+  createdAt: ts('created_at').notNull().defaultNow(),
 });
 
 export const changeLog = pgTable('change_log', {

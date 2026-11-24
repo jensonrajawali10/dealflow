@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { and, count, eq, gt, lt, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { loginAttempt } from '../db/schema';
@@ -23,15 +22,6 @@ export const BLOCKED_MESSAGE = `Too many attempts. Try again in ${LOGIN_LIMIT.wi
 const LOCK_KEY = 7_203_001;
 
 export type LoginOutcome = 'blocked' | 'wrong' | 'ok';
-
-/**
- * Who is signing in: the first address of x-forwarded-for, else x-real-ip, else "unknown", stored only as
- * sha256(secret:address) in hex. The address itself is never kept.
- */
-export function visitorOf(headers: { get(name: string): string | null }, secret: string): string {
-  const address = headers.get('x-forwarded-for')?.split(',')[0]?.trim() || headers.get('x-real-ip')?.trim() || 'unknown';
-  return createHash('sha256').update(`${secret}:${address}`).digest('hex');
-}
 
 /**
  * One sign-in attempt, in one transaction. Blocked (5 failures by this visitor or 30 by everyone in the last

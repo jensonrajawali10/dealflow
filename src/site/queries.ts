@@ -1,5 +1,5 @@
 import { format, parseISO, subMonths } from 'date-fns';
-import { and, asc, desc, eq, gte, inArray, max, min, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, gte, inArray, max, min, or, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import {
   asset,
@@ -112,17 +112,29 @@ export type PersonCall = CallView & { person: PersonLink };
 export type AssetPage = { asset: AssetView; calls: PersonCall[] };
 
 export type FlagInput = { callId: number; email: string; reason: string };
+/** `visitor`: the salted hash of who is sending (null when it cannot be told: no per-visitor cap then). `now` is for tests. */
+export type FlagContext = { visitor?: string | null; now?: Date };
 /**
  * `values` is what the person typed, filled in by the server action so a rejected form keeps it. It goes back only to
  * the person who submitted it, in the action's response; it must never be rendered into a shared or cached page.
  */
 export type FlagResult =
-  | { ok: true }
-  | { ok: false; field: 'email' | 'reason' | 'call'; error: string; values?: { email: string; reason: string } };
+  | { ok: true; message?: string }
+  | { ok: false; field: 'email' | 'reason' | 'call' | 'limit'; error: string; values?: { email: string; reason: string } };
 
 const LATEST_CALLS = 5;
 /** A thread's price chart starts this many months before its first call. */
 const CHART_LEAD_MONTHS = 1;
+/** The caps on the public flag form. All the numbers are here and nowhere else. */
+export const FLAG_LIMIT = {
+  /** Open flags on one call; a further flag is not stored. */
+  perCall: 3,
+  /** Flags one visitor can have stored in the window. */
+  perVisitor: 5,
+  windowHours: 24,
+} as const;
+/** Any fixed number: one transaction at a time takes this lock, so two flags cannot both slip under a cap. */
+const FLAG_LOCK_KEY = 7_203_002;
 const FLAG_REASON_MIN = 10;
 const FLAG_REASON_MAX = 2000;
 const EMAIL_MAX = 254;
@@ -279,11 +291,13 @@ export async function getCallPage(db: Db, id: number): Promise<CallPage | null> 
 }
 
 /**
- * Stores a reader's flag as an open flag, which puts the call under review. Checks the email's shape and that the
- * reason has at least 10 characters (both trimmed) and that the call exists; on a problem it writes nothing and
- * says which field to fix.
+ * Stores a reader's flag as an open flag, which puts the call under review. Checks, in this order: the email's shape
+ * and that the reason has at least 10 characters (both trimmed); that the call exists; that this visitor has fewer
+ * than 5 flags stored in the last 24 hours (skipped without a visitor); that the call has fewer than 3 open flags
+ * (otherwise nothing is stored and the answer is a thank-you). On a problem it writes nothing. The check and the
+ * insert run in one transaction.
  */
-export async function submitFlag(db: Db, input: FlagInput): Promise<FlagResult> {
+export async function submitFlag(db: Db, input: FlagInput, context: FlagContext = {}): Promise<FlagResult> {
   const email = input.email.trim();
   const reason = input.reason.trim();
   if (email.length > EMAIL_MAX || !EMAIL.test(email)) {
@@ -295,12 +309,26 @@ export async function submitFlag(db: Db, input: FlagInput): Promise<FlagResult> 
   if (reason.length > FLAG_REASON_MAX) {
     return { ok: false, field: 'reason', error: `Keep the reason to ${FLAG_REASON_MAX.toLocaleString('en-US')} characters.` };
   }
-  const [found] = isRowId(input.callId)
-    ? await db.select({ id: call.id }).from(call).where(eq(call.id, input.callId))
-    : [];
-  if (!found) return { ok: false, field: 'call', error: 'This call does not exist.' };
-  await db.insert(flag).values({ callId: found.id, email, reason });
-  return { ok: true };
+  const callId = input.callId;
+  if (!isRowId(callId)) return { ok: false, field: 'call', error: 'This call does not exist.' };
+  const visitor = context.visitor || null;
+  const now = context.now ?? new Date();
+  const since = new Date(now.getTime() - FLAG_LIMIT.windowHours * 3_600_000);
+  return db.transaction(async (tx): Promise<FlagResult> => {
+    await tx.execute(sql`select pg_advisory_xact_lock(${FLAG_LOCK_KEY})`);
+    const [found] = await tx.select({ id: call.id }).from(call).where(eq(call.id, callId));
+    if (!found) return { ok: false, field: 'call', error: 'This call does not exist.' };
+    if (visitor) {
+      const [mine] = await tx.select({ n: count() }).from(flag).where(and(eq(flag.visitor, visitor), gt(flag.createdAt, since)));
+      if (mine.n >= FLAG_LIMIT.perVisitor) {
+        return { ok: false, field: 'limit', error: 'You have sent several flags today. Please try again tomorrow.' };
+      }
+    }
+    const [open] = await tx.select({ n: count() }).from(flag).where(and(eq(flag.callId, callId), eq(flag.status, 'open')));
+    if (open.n >= FLAG_LIMIT.perCall) return { ok: true, message: 'This call is already under review. Thank you.' };
+    await tx.insert(flag).values({ callId, email, reason, visitor, createdAt: now });
+    return { ok: true };
+  });
 }
 
 /** Calls with their asset, source and outcome, newest first: by made_at, then id. */

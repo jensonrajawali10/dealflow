@@ -22,7 +22,8 @@ vi.mock('next/navigation', () => ({
 }));
 vi.mock('@/site/db', () => ({ siteDb: () => held.db }));
 
-const { attemptLogin, visitorOf, LOGIN_LIMIT, BLOCKED_MESSAGE } = await import('../../src/admin/login-limit');
+const { visitorOf } = await import('../../src/core/visitor');
+const { attemptLogin, LOGIN_LIMIT, BLOCKED_MESSAGE } = await import('../../src/admin/login-limit');
 const { login } = await import('../../src/app/admin/login/actions');
 
 const T0 = new Date('2026-11-24T12:00:00Z');

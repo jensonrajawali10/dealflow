@@ -2,8 +2,9 @@
 
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { attemptLogin, BLOCKED_MESSAGE, visitorOf } from '@/admin/login-limit';
+import { attemptLogin, BLOCKED_MESSAGE } from '@/admin/login-limit';
 import { adminConfig, logIn } from '@/admin/session';
+import { visitorOf } from '@/core/visitor';
 import { siteDb } from '@/site/db';
 
 export type LoginState = { error: string } | null;

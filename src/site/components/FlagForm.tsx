@@ -12,7 +12,7 @@ export function FlagForm({ action }: { action: FlagAction }) {
   if (state?.ok) {
     return (
       <p role="status" className={styles.notice}>
-        Thanks. A reviewer will check this call.
+        {state.message ?? 'Thanks. A reviewer will check this call.'}
       </p>
     );
   }

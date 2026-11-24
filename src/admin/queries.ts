@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, inArray, isNull, lt, sql } from 'drizzle-orm';
 import type { Conn } from '@/core/calls';
 import type { Db } from '../db/client';
 import { asset, call, draft, flag, job, person, source } from '../db/schema';
@@ -200,6 +200,10 @@ export function describeCall(c: {
   return parts.filter((p): p is string => typeof p === 'string' && p !== '').join(' ') || 'No details';
 }
 
+/** The flag's columns that pages may read: everything but `visitor`, which only the cap on the flag form uses. */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- dropped on purpose
+const { visitor: _visitor, ...flagColumns } = getTableColumns(flag);
+
 export type OpenFlag = {
   flagId: number;
   callId: number;
@@ -214,7 +218,7 @@ export type OpenFlag = {
 /** Open flags, oldest first, each with the call it is about. */
 export async function listOpenFlags(db: Db): Promise<OpenFlag[]> {
   const rows = await db
-    .select({ flag, call, personName: person.name, assetName: asset.name })
+    .select({ flag: flagColumns, call, personName: person.name, assetName: asset.name })
     .from(flag)
     .innerJoin(call, eq(call.id, flag.callId))
     .innerJoin(person, eq(person.id, call.personId))
@@ -233,7 +237,7 @@ export async function listOpenFlags(db: Db): Promise<OpenFlag[]> {
 }
 
 export type FlagDetail = {
-  flag: typeof flag.$inferSelect;
+  flag: Omit<typeof flag.$inferSelect, 'visitor'>;
   call: typeof call.$inferSelect;
   source: typeof source.$inferSelect | null;
   personName: string;
@@ -244,7 +248,7 @@ export type FlagDetail = {
 /** A flag with its call, whatever its status; null when there is no such flag. */
 export async function getFlagDetail(db: Db, flagId: number): Promise<FlagDetail | null> {
   const [row] = await db
-    .select({ flag, call, source, personName: person.name, assetName: asset.name })
+    .select({ flag: flagColumns, call, source, personName: person.name, assetName: asset.name })
     .from(flag)
     .innerJoin(call, eq(call.id, flag.callId))
     .innerJoin(person, eq(person.id, call.personId))
