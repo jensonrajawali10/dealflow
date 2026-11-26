@@ -32,3 +32,6 @@ blob-report/
 
 # cached public filings (not committed)
 .cache/
+
+.vercel
+.env*
