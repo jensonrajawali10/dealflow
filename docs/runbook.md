@@ -2,7 +2,7 @@
 
 How to put the site online, where the secrets live, and how to rerun the jobs. Written for the owner: every step that needs you says exactly what to click or paste.
 
-**Status (2026-11-24): the code is public on GitHub; the site is not deployed.** The scheduled jobs are switched off until their keys exist. No database, hosting or paid plan has been set up yet.
+**Status (2026-11-29): the code is public on GitHub and the site is deployed on Vercel, but not connected to its database yet.** The live address is `https://dealflow-mu-ochre.vercel.app`: pages that read the database show "This page can’t be shown right now" until `DATABASE_URL` is set in Vercel. The Supabase project `receipts` exists and is empty (no tables yet). The scheduled jobs are switched off until their keys exist. No paid plan has been set up.
 
 ## What you need before going live
 

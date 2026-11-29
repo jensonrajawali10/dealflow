@@ -123,8 +123,9 @@ Tick each when done. None of these is a code fix I can finish for you; each need
 
 ### Deploy steps
 
-- [ ] Create the Supabase project, the Vercel project and the secrets (steps in `docs/runbook.md`).
-- [ ] Push the code to GitHub, then merge `build` into `main`. Scheduled jobs only run from the default branch.
+- [x] Create the Supabase project (`receipts`, East US, free plan, public data API off) and the Vercel project (`dealflow`, deploys from `main`). Done 2026-11-27.
+- [ ] Set the database password and put the connection string into Vercel (`DATABASE_URL`) and the GitHub Actions secrets (steps in `docs/runbook.md`).
+- [x] Push the code to GitHub on `main` (public repository `jensonrajawali10/dealflow`). Done 2026-11-27. The five scheduled jobs are switched off; switch each on (Actions tab, the workflow, "Enable workflow") when its secrets are set.
 - [ ] Set `ADMIN_PASSWORD` and `SESSION_SECRET` in Vercel, so the admin area opens.
 
 ### Measure once real data is in
